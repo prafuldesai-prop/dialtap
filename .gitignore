@@ -1,0 +1,33 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# node / next
+node_modules/
+.next/
+out/
+dist/
+*.tsbuildinfo
+next-env.d.ts
+
+# rust / tauri
+target/
+apps/desktop/src-tauri/gen/
+
+# python
+.venv/
+__pycache__/
+*.pyc
+
+# data
+services/api/data/
+*.wav
+*.db
+*.db-journal
+
+# os / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

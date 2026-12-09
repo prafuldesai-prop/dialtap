@@ -1,0 +1,46 @@
+[package]
+name = "dialtip-desktop"
+version = "0.1.0"
+description = "Dialtip audio capture test rig"
+edition = "2021"
+default-run = "dialtip-desktop"
+
+[lib]
+name = "dialtip_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-notification = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+hound = "3.5"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+tokio = { version = "1", features = ["rt", "macros", "sync", "time"] }
+tokio-tungstenite = "0.26"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-core = "0.61"
+windows = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Media_Audio",
+  "Win32_Media_Audio_Endpoints",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Threading",
+  "Win32_System_Variant",
+  "Win32_System_Power",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_Devices_FunctionDiscovery",
+  "Win32_Devices_DeviceAndDriverInstallation",
+  "Win32_UI_Shell_PropertiesSystem",
+  "Win32_Security",
+] }
+
+[profile.release]
+debug = 1

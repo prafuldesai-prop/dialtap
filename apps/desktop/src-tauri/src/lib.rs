@@ -1,0 +1,200 @@
+pub mod audio;
+#[cfg(windows)]
+pub mod callwatch;
+#[cfg(windows)]
+pub mod capture;
+#[cfg(windows)]
+pub mod telemetry;
+
+#[cfg(windows)]
+mod app {
+    use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
+
+    use serde::Serialize;
+    use tauri::{AppHandle, Emitter, Manager, State, UserAttentionType};
+
+    use crate::audio::targets::{list_targets, AudioTarget};
+    use crate::audio::wasapi;
+    use crate::callwatch::{CallSignal, Watcher};
+    use crate::capture::{self, CaptureConfig, CaptureEvent, CaptureHandle, CaptureInfo};
+
+    #[derive(Default)]
+    pub struct AppState {
+        capture: Mutex<Option<CaptureHandle>>,
+        watcher: Mutex<Option<Watcher>>,
+    }
+
+    /// Current call-detector state (the UI also gets every change as a `call_watch` event).
+    #[tauri::command]
+    fn call_watch_state(state: State<'_, Arc<AppState>>) -> CallSignal {
+        state.watcher.lock().unwrap().as_ref().map(|w| w.state.lock().unwrap().clone()).unwrap_or_default()
+    }
+
+    /// Dial a number through the PC's tel: handler (Phone Link on Windows 11).
+    #[tauri::command]
+    fn open_tel(number: String) -> Result<(), String> {
+        let clean: String = number.chars().filter(|c| c.is_ascii_digit() || *c == '+').collect();
+        if clean.trim_start_matches('+').len() < 6 {
+            return Err("not a phone number".into());
+        }
+        std::process::Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", &format!("tel:{clean}")])
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("could not open the dialer: {e}"))
+    }
+
+    /// This laptop's IPv4 addresses on the local network (to search for the DialTip server).
+    /// Uses the route the OS would pick; no packet is sent.
+    #[tauri::command]
+    fn local_ips() -> Vec<String> {
+        let mut out = Vec::new();
+        for probe in ["8.8.8.8:80", "192.168.0.1:80", "10.0.0.1:80", "172.16.0.1:80"] {
+            if let Ok(sock) = std::net::UdpSocket::bind("0.0.0.0:0") {
+                if sock.connect(probe).is_ok() {
+                    if let Ok(addr) = sock.local_addr() {
+                        let ip = addr.ip().to_string();
+                        if !ip.starts_with("127.") && !ip.starts_with("0.") && !out.contains(&ip) {
+                            out.push(ip);
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Bring the window to the front (call detected, follow-up due).
+    #[tauri::command]
+    fn focus_window(app: AppHandle) {
+        bring_to_front(&app);
+    }
+
+    fn bring_to_front(app: &AppHandle) {
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.unminimize();
+            let _ = w.show();
+            let _ = w.set_focus();
+            let _ = w.request_user_attention(Some(UserAttentionType::Critical));
+        }
+    }
+
+    #[derive(Serialize)]
+    struct Defaults {
+        mic: Option<String>,
+        mic_error: Option<String>,
+        out_dir: String,
+        api_url: String,
+    }
+
+    fn default_out_dir(app: &AppHandle) -> PathBuf {
+        app.path()
+            .document_dir()
+            .unwrap_or_else(|_| std::env::temp_dir())
+            .join("Dialtip")
+            .join("recordings")
+    }
+
+    #[tauri::command]
+    fn defaults(app: AppHandle) -> Defaults {
+        let mic = std::thread::spawn(|| {
+            wasapi::com_init().and_then(|_| wasapi::default_mic_name()).map_err(|e| format!("{e:#}"))
+        })
+        .join()
+        .unwrap_or_else(|_| Err("panic".into()));
+        Defaults {
+            mic: mic.as_ref().ok().cloned(),
+            mic_error: mic.err(),
+            out_dir: default_out_dir(&app).display().to_string(),
+            api_url: "ws://127.0.0.1:8000/ws/ingest".into(),
+        }
+    }
+
+    #[tauri::command]
+    async fn audio_targets() -> Result<Vec<AudioTarget>, String> {
+        tauri::async_runtime::spawn_blocking(|| {
+            wasapi::com_init().and_then(|_| list_targets()).map_err(|e| format!("{e:#}"))
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+
+    #[derive(Serialize)]
+    struct PhoneStatus {
+        endpoints: Vec<wasapi::EndpointInfo>,
+        phone_link_running: bool,
+    }
+
+    /// Audio endpoints (phone hands-free ones first) + whether Phone Link is running.
+    #[tauri::command]
+    async fn phone_status() -> Result<PhoneStatus, String> {
+        tauri::async_runtime::spawn_blocking(|| {
+            wasapi::com_init().and_then(|_| wasapi::list_endpoints()).map_err(|e| format!("{e:#}")).map(|endpoints| PhoneStatus {
+                endpoints,
+                phone_link_running: crate::audio::targets::exe_running("PhoneExperienceHost.exe"),
+            })
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+
+    #[tauri::command]
+    async fn start_capture(app: AppHandle, state: State<'_, Arc<AppState>>, config: CaptureConfig) -> Result<CaptureInfo, String> {
+        if state.capture.lock().unwrap().is_some() {
+            return Err("already capturing".into());
+        }
+        let emitter = app.clone();
+        let events: capture::EventSink = Arc::new(move |ev: CaptureEvent| {
+            let _ = emitter.emit("capture", ev);
+        });
+        let handle = tauri::async_runtime::spawn_blocking(move || capture::start(config, events))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("{e:#}"))?;
+        let info = handle.info.clone();
+        *state.capture.lock().unwrap() = Some(handle);
+        Ok(info)
+    }
+
+    #[tauri::command]
+    async fn stop_capture(state: State<'_, Arc<AppState>>) -> Result<(), String> {
+        let handle = state.capture.lock().unwrap().take();
+        if let Some(h) = handle {
+            tauri::async_runtime::spawn_blocking(move || h.stop()).await.map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    pub fn run() {
+        tauri::Builder::default()
+            .plugin(tauri_plugin_notification::init())
+            .manage(Arc::new(AppState::default()))
+            .setup(|app| {
+                let handle = app.handle().clone();
+                let watcher = Watcher::spawn(move |sig: CallSignal| {
+                    if sig.active {
+                        bring_to_front(&handle);
+                    }
+                    let _ = handle.emit("call_watch", sig);
+                });
+                let state = app.state::<Arc<AppState>>();
+                *state.watcher.lock().unwrap() = Some(watcher);
+                Ok(())
+            })
+            .invoke_handler(tauri::generate_handler![
+                defaults, audio_targets, phone_status, start_capture, stop_capture,
+                call_watch_state, open_tel, focus_window, local_ips
+            ])
+            .run(tauri::generate_context!())
+            .expect("error while running tauri application");
+    }
+}
+
+#[cfg(windows)]
+pub use app::run;
+
+#[cfg(not(windows))]
+pub fn run() {
+    eprintln!("Dialtip capture is Windows-only for now (WASAPI).");
+}
