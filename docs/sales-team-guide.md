@@ -16,7 +16,7 @@ Rep laptops (DialTip app) ──audio + call logs──▶  Office PC: API :8000
 5. **Team** page: create one account per rep (name, username, password). Tell each rep their username and password.
 6. **Leads** page: **Import** your Excel/CSV. Check the column mapping, set the source, and split the leads evenly between reps (or give them to one rep).
 
-Tip: reserve this PC's IP in the router (or keep it plugged in by cable) so the address doesn't change.
+The office PC's address may change from day to day. That's fine: if the rep app can't reach the server, it looks for it by the PC's name and then searches the office network, and reconnects by itself. Reps can also click **Server** in the top bar to search or type a new address.
 
 ## On each rep's laptop
 1. Copy `apps\desktop\src-tauri\target\release\dialtip-desktop.exe` to the laptop and run it (no install needed on Windows 11).
