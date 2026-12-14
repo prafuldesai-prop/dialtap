@@ -44,3 +44,8 @@ export const OUTCOME: Record<string, string> = {
   interested: "Interested", callback: "Call back later", meeting_booked: "Meeting booked", won: "Deal won",
   not_interested: "Not interested", do_not_call: "Do not call",
 };
+
+export function fmtBytes(n: number | null | undefined) {
+  if (!n) return "-";
+  return n >= 1_048_576 ? `${(n / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+}

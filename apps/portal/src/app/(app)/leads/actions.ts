@@ -21,7 +21,7 @@ async function rules(): Promise<FollowupRules> {
 }
 
 /** Import one chunk of rows. `assignTo` holds rep ids: one = all to that rep, several = round-robin from `offset`. */
-export async function importLeads(rows: ImportRow[], opts: { source: string | null; assignTo: string[]; offset: number }): Promise<ImportResult> {
+export async function importLeads(rows: ImportRow[], opts: { source: string | null; assignTo: string[]; offset: number; projectId?: string | null }): Promise<ImportResult> {
   await requireAdmin();
   const db = await createClient();
   if (rows.length > 1000) return { added: 0, duplicates: 0, skipped: 0, error: "Send at most 1000 rows at a time." };
@@ -44,7 +44,7 @@ export async function importLeads(rows: ImportRow[], opts: { source: string | nu
       name: name ?? phone!, phone, phone_norm: pn,
       company: clean(r.fields.company, 200), email: clean(r.fields.email, 200), city: clean(r.fields.city, 100),
       source: clean(r.fields.source, 100) ?? clean(opts.source, 100), notes: clean(r.fields.notes, 2000),
-      extra: r.extra ?? {}, owner_id: owner, status: "new",
+      extra: r.extra ?? {}, owner_id: owner, status: "new", project_id: opts.projectId || null,
     });
   }
   if (insert.length) {
@@ -92,6 +92,16 @@ export async function assignLeads(leadIds: number[], repIds: string[]): Promise<
   return { ok: `${leadIds.length} lead${leadIds.length === 1 ? "" : "s"} ${repIds.length ? "assigned" : "unassigned"}.` };
 }
 
+/** Link leads to a project (Vani answers from its documents on their calls), or unlink (null). */
+export async function setLeadsProject(leadIds: number[], projectId: string | null): Promise<FormState> {
+  await requireAdmin();
+  const { error } = await (await createClient()).from("leads").update({ project_id: projectId, updated_at: new Date().toISOString() }).in("id", leadIds);
+  if (error) return { error: error.message };
+  revalidatePath("/leads");
+  revalidatePath("/projects");
+  return { ok: `${leadIds.length} lead${leadIds.length === 1 ? "" : "s"} ${projectId ? "linked to the project" : "unlinked"}.` };
+}
+
 export async function deleteLeads(leadIds: number[]): Promise<FormState> {
   await requireAdmin();
   const { error } = await (await createClient()).from("leads").delete().in("id", leadIds);
@@ -120,6 +130,10 @@ export async function updateLead(leadId: number, _: FormState, form: FormData): 
   }
   const temp = String(form.get("temperature") ?? "");
   fields.temperature = ["hot", "warm", "cold"].includes(temp) ? temp : null;
+  if (me.role === "admin" && form.has("project_id")) {
+    const pr = String(form.get("project_id"));
+    fields.project_id = pr && pr !== "none" ? pr : null;
+  }
   if (me.role === "admin" && form.has("owner_id")) {
     const o = String(form.get("owner_id"));
     fields.owner_id = o && o !== "none" ? o : null;

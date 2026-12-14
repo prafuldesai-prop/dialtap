@@ -3,17 +3,18 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { AlertDialog, Badge, Button, Callout, Checkbox, Flex, Popover, Select, Table, Text, TextField } from "@radix-ui/themes";
-import { AddressBook, Flag, MagnifyingGlass, UserSwitch, WarningCircle } from "@phosphor-icons/react";
+import { AddressBook, Books, Flag, MagnifyingGlass, UserSwitch, WarningCircle } from "@phosphor-icons/react";
 import { fmtWhen, LEAD_STATUS } from "@/lib/format";
-import { assignLeads, deleteLeads } from "./actions";
+import { assignLeads, deleteLeads, setLeadsProject } from "./actions";
 
 export interface Rep { id: string; name: string }
+export interface ProjectOpt { id: string; name: string }
 export interface LeadRow {
   id: number; name: string; company: string | null; phone: string | null; city: string | null; status: string;
   temperature: string | null; flagged: boolean; last_contact_at: string | null; owner_id: string | null;
 }
 
-export function LeadsFilters({ isAdmin, reps }: { isAdmin: boolean; reps: Rep[] }) {
+export function LeadsFilters({ isAdmin, reps, projects }: { isAdmin: boolean; reps: Rep[]; projects: ProjectOpt[] }) {
   const router = useRouter();
   const path = usePathname();
   const sp = useSearchParams();
@@ -41,6 +42,17 @@ export function LeadsFilters({ isAdmin, reps }: { isAdmin: boolean; reps: Rep[] 
           {Object.entries(LEAD_STATUS).map(([k, v]) => <Select.Item key={k} value={k}>{v.label}</Select.Item>)}
         </Select.Content>
       </Select.Root>
+      {projects.length > 0 && (
+        <Select.Root value={sp.get("project") ?? "all"} onValueChange={(v) => set("project", v === "all" ? null : v)}>
+          <Select.Trigger aria-label="Project" />
+          <Select.Content>
+            <Select.Item value="all">Any project</Select.Item>
+            <Select.Item value="none">No project</Select.Item>
+            <Select.Separator />
+            {projects.map((p) => <Select.Item key={p.id} value={p.id}>{p.name}</Select.Item>)}
+          </Select.Content>
+        </Select.Root>
+      )}
       {isAdmin && (
         <Select.Root value={sp.get("owner") ?? "all"} onValueChange={(v) => set("owner", v === "all" ? null : v)}>
           <Select.Trigger aria-label="Owner" />
@@ -85,7 +97,30 @@ function AssignPopover({ reps, onAssign, busy }: { reps: Rep[]; onAssign: (ids: 
   );
 }
 
-export function LeadsTable({ leads, reps, isAdmin, filtered }: { leads: LeadRow[]; reps: Rep[]; isAdmin: boolean; filtered: boolean }) {
+function ProjectPopover({ projects, onSet, busy }: { projects: ProjectOpt[]; onSet: (id: string | null) => void; busy: boolean }) {
+  const [picked, setPicked] = useState<string>("");
+  return (
+    <Popover.Root>
+      <Popover.Trigger><Button size="2" variant="soft"><Books size={16} /> Set project</Button></Popover.Trigger>
+      <Popover.Content width="300px">
+        <Text as="p" size="2" weight="medium" mb="1">Link to project</Text>
+        <Text as="p" size="1" color="gray" mb="3">On calls with these leads, Vani answers from this project&apos;s documents.</Text>
+        <Select.Root value={picked || undefined} onValueChange={setPicked}>
+          <Select.Trigger placeholder="Choose a project" style={{ width: "100%" }} />
+          <Select.Content position="popper">
+            {projects.map((p) => <Select.Item key={p.id} value={p.id}>{p.name}</Select.Item>)}
+          </Select.Content>
+        </Select.Root>
+        <Flex gap="2" justify="between" mt="3">
+          <Popover.Close><Button size="1" variant="ghost" color="gray" onClick={() => onSet(null)} disabled={busy}>Remove project</Button></Popover.Close>
+          <Popover.Close><Button size="2" disabled={!picked} loading={busy} onClick={() => onSet(picked)}>Link</Button></Popover.Close>
+        </Flex>
+      </Popover.Content>
+    </Popover.Root>
+  );
+}
+
+export function LeadsTable({ leads, reps, projects, isAdmin, filtered }: { leads: LeadRow[]; reps: Rep[]; projects: ProjectOpt[]; isAdmin: boolean; filtered: boolean }) {
   const [sel, setSel] = useState<number[]>([]);
   const [msg, setMsg] = useState<{ ok?: string; error?: string } | null>(null);
   const [busy, start] = useTransition();
@@ -109,6 +144,7 @@ export function LeadsTable({ leads, reps, isAdmin, filtered }: { leads: LeadRow[
         <Flex className="panel" align="center" gap="3" p="2" pl="4" mb="3">
           <Text size="2" weight="medium" className="tabular" style={{ flex: 1 }}>{sel.length} selected</Text>
           <AssignPopover reps={reps} busy={busy} onAssign={(ids) => run(() => assignLeads(sel, ids))} />
+          {projects.length > 0 && <ProjectPopover projects={projects} busy={busy} onSet={(id) => run(() => setLeadsProject(sel, id))} />}
           <AlertDialog.Root>
             <AlertDialog.Trigger><Button size="2" variant="soft" color="red">Delete</Button></AlertDialog.Trigger>
             <AlertDialog.Content maxWidth="420px">

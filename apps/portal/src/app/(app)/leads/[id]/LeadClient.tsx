@@ -164,7 +164,10 @@ export function AddFollowup({ leadId }: { leadId: number }) {
 
 interface LeadFields { id: number; name: string; phone: string | null; company: string | null; email: string | null; city: string | null; notes: string | null; status: string; temperature: string | null }
 
-export function EditLead({ lead, isAdmin, ownerId, reps }: { lead: LeadFields; isAdmin: boolean; ownerId: string | null; reps: { id: string; name: string }[] }) {
+export function EditLead({ lead, isAdmin, ownerId, reps, projectId, projects }: {
+  lead: LeadFields; isAdmin: boolean; ownerId: string | null; reps: { id: string; name: string }[];
+  projectId: string | null; projects: { id: string; name: string }[];
+}) {
   const [state, action, pending] = useActionState(updateLead.bind(null, lead.id), null);
   return (
     <form onSubmit={submitKeeping(action, startTransition)}>
@@ -187,6 +190,7 @@ export function EditLead({ lead, isAdmin, ownerId, reps }: { lead: LeadFields; i
           </div>
         </Grid>
         {isAdmin && (
+          <Grid columns="2" gap="3">
           <div className="field">
             <label htmlFor="el-owner">Owner</label>
             <Select.Root name="owner_id" defaultValue={ownerId ?? "none"}>
@@ -197,6 +201,17 @@ export function EditLead({ lead, isAdmin, ownerId, reps }: { lead: LeadFields; i
               </Select.Content>
             </Select.Root>
           </div>
+          <div className="field">
+            <label htmlFor="el-project">Project</label>
+            <Select.Root name="project_id" defaultValue={projectId ?? "none"}>
+              <Select.Trigger id="el-project" />
+              <Select.Content>
+                <Select.Item value="none">No project</Select.Item>
+                {projects.map((p) => <Select.Item key={p.id} value={p.id}>{p.name}</Select.Item>)}
+              </Select.Content>
+            </Select.Root>
+          </div>
+          </Grid>
         )}
         <div className="field"><label htmlFor="el-name">Name</label><TextField.Root id="el-name" name="name" defaultValue={lead.name} required /></div>
         <Grid columns="2" gap="3">

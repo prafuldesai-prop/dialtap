@@ -1,0 +1,5 @@
+# Only what the DialTap deploy needs. The project itself is managed in the Supabase dashboard.
+project_id = "dialtap"
+
+[functions.embed]
+verify_jwt = false

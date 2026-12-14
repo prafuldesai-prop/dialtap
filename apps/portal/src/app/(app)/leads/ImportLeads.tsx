@@ -49,7 +49,7 @@ async function readFile(file: File): Promise<string[][]> {
   return rows;
 }
 
-export function ImportLeads({ reps }: { reps: Rep[] }) {
+export function ImportLeads({ reps, projects }: { reps: Rep[]; projects: { id: string; name: string }[] }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
@@ -59,11 +59,12 @@ export function ImportLeads({ reps }: { reps: Rep[] }) {
   const [map, setMap] = useState<Record<LeadField, number | null> | null>(null);
   const [source, setSource] = useState("");
   const [assign, setAssign] = useState<string[]>([]);
+  const [project, setProject] = useState("none");
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [done, setDone] = useState<{ added: number; duplicates: number; skipped: number } | null>(null);
 
-  const reset = () => { setFile(null); setHeaders([]); setBody([]); setMap(null); setSource(""); setAssign([]); setError(null); setProgress(null); setDone(null); };
+  const reset = () => { setFile(null); setHeaders([]); setBody([]); setMap(null); setSource(""); setAssign([]); setProject("none"); setError(null); setProgress(null); setDone(null); };
 
   const pick = async (f: File | undefined) => {
     if (!f) return;
@@ -94,7 +95,7 @@ export function ImportLeads({ reps }: { reps: Rep[] }) {
     const total = { added: 0, duplicates: 0, skipped: 0 };
     setProgress(0);
     for (let i = 0; i < rows.length; i += CHUNK) {
-      const res = await importLeads(rows.slice(i, i + CHUNK), { source: source.trim() || null, assignTo: assign, offset: total.added });
+      const res = await importLeads(rows.slice(i, i + CHUNK), { source: source.trim() || null, assignTo: assign, offset: total.added, projectId: project === "none" ? null : project });
       if (res.error) { setError(`Stopped after ${total.added} leads: ${res.error}`); setProgress(null); setDone(total); return; }
       total.added += res.added; total.duplicates += res.duplicates; total.skipped += res.skipped;
       setProgress(Math.min(100, Math.round(((i + CHUNK) / rows.length) * 100)));
@@ -172,6 +173,18 @@ export function ImportLeads({ reps }: { reps: Rep[] }) {
                 <label htmlFor="imp-source">Source label</label>
                 <TextField.Root id="imp-source" value={source} onChange={(e) => setSource(e.target.value)} />
               </div>
+              {projects.length > 0 && (
+                <div className="field" style={{ flex: 1, minWidth: 200 }}>
+                  <label htmlFor="imp-project">Project</label>
+                  <Select.Root value={project} onValueChange={setProject}>
+                    <Select.Trigger id="imp-project" />
+                    <Select.Content position="popper">
+                      <Select.Item value="none">No project</Select.Item>
+                      {projects.map((p) => <Select.Item key={p.id} value={p.id}>{p.name}</Select.Item>)}
+                    </Select.Content>
+                  </Select.Root>
+                </div>
+              )}
               <div className="field" style={{ flex: 1.4, minWidth: 260 }}>
                 <label>Give these leads to</label>
                 <Flex gap="2" wrap="wrap" pt="1">

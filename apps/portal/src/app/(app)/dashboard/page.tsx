@@ -50,7 +50,7 @@ async function AdminDashboard({ me }: { me: Me }) {
     { done: (leads.count ?? 0) > 0, label: "Import leads and assign them to reps", href: "/leads" },
     { done: false, label: "Check the follow-up rules suit your team", href: "/settings/followup-rules" },
     { done: !!release, label: "Publish the desktop app for your reps", href: "/download" },
-    { done: (projects.count ?? 0) > 0, label: "Create a project pool and upload its documents", href: null },
+    { done: (projects.count ?? 0) > 0, label: "Create a project and upload its documents", href: "/projects" },
   ];
   const setupLeft = setup.filter((s) => !s.done).length;
 

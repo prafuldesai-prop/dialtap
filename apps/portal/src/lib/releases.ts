@@ -18,7 +18,4 @@ export async function downloadUrl(r: Release): Promise<string | null> {
   return data?.signedUrl ?? null;
 }
 
-export function fmtBytes(n: number | null | undefined) {
-  if (!n) return "-";
-  return n >= 1_048_576 ? `${(n / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
-}
+export { fmtBytes } from "./format";

@@ -16,17 +16,19 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
   const id = Number((await params).id);
   if (!Number.isFinite(id)) notFound();
   const db = await createClient();
-  const [{ data: lead }, { data: calls }, { data: followups }, reps] = await Promise.all([
+  const [{ data: lead }, { data: calls }, { data: followups }, reps, { data: projects }] = await Promise.all([
     db.from("leads").select("*, owner:profiles(id, full_name, email), project:projects(name)").eq("id", id).maybeSingle(),
     db.from("calls").select("id, outcome, connected, interest, summary, next_step, mode, no_app_reason, duration_s, call_at, rep:profiles(full_name, email)").eq("lead_id", id).order("call_at", { ascending: false }).limit(50),
     db.from("followups").select("id, due_at, note, source, status, reschedules").eq("lead_id", id).order("due_at", { ascending: false }).limit(30),
     me.role === "admin" ? db.from("profiles").select("id, full_name, email").eq("active", true).order("full_name") : Promise.resolve({ data: [] }),
+    db.from("projects").select("id, name").order("name"),
   ]);
   if (!lead) notFound();
   const one = <T,>(x: T | T[] | null) => (Array.isArray(x) ? x[0] : x) ?? null;
   const owner = one(lead.owner as unknown as { id: string; full_name: string; email: string } | null);
   const status = LEAD_STATUS[lead.status] ?? { label: lead.status, color: "gray" as const };
   const isOwner = owner?.id === me.id;
+  const project = one(lead.project as unknown as { name: string } | null);
   const extra = Object.entries((lead.extra as Record<string, string>) ?? {});
   const open = (followups ?? []).filter((f) => f.status === "open");
 
@@ -45,6 +47,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
               <Badge color={status.color} variant="soft">{status.label}</Badge>
               {lead.temperature && <Badge color={lead.temperature === "hot" ? "red" : lead.temperature === "warm" ? "amber" : "blue"} variant="soft">{lead.temperature[0].toUpperCase() + lead.temperature.slice(1)}</Badge>}
               <Text size="2" color="gray">{[lead.company, lead.city].filter(Boolean).join(", ")}</Text>
+              {project && lead.project_id && <Link href={`/projects/${lead.project_id}`} className="head-link">{project.name}</Link>}
             </Flex>
           </div>
           {lead.phone && (
@@ -96,7 +99,8 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
               <div className="panel-head"><Text weight="medium">Details</Text></div>
               <div className="panel-body">
                 <EditLead lead={lead} isAdmin={me.role === "admin"} ownerId={owner?.id ?? null}
-                  reps={(reps.data ?? []).map((r) => ({ id: r.id, name: displayName(r) }))} />
+                  reps={(reps.data ?? []).map((r) => ({ id: r.id, name: displayName(r) }))}
+                  projectId={lead.project_id ?? null} projects={projects ?? []} />
               </div>
             </section>
             {(extra.length > 0 || lead.source) && (

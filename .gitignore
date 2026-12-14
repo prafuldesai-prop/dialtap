@@ -32,3 +32,6 @@ Thumbs.db
 .vscode/
 .idea/
 *.tsbuildinfo
+
+# Supabase CLI local state
+supabase/.temp/
