@@ -55,7 +55,7 @@ export default async function CallsPage({ searchParams }: { searchParams: Promis
                     <Table.Row key={c.id}>
                       <Table.Cell><Text style={{ whiteSpace: "nowrap" }}>{fmtWhen(c.call_at)}</Text></Table.Cell>
                       <Table.RowHeaderCell>
-                        {lead && <Link href={`/leads/${lead.id}`} className="row-link"><Text weight="medium">{lead.name}</Text>{c.summary && <Text as="div" size="1" color="gray" truncate style={{ maxWidth: 420 }}>{c.summary}</Text>}</Link>}
+                        {lead && <Link href={`/calls/${c.id}`} className="row-link"><Text weight="medium">{lead.name}</Text>{c.summary && <Text as="div" size="1" color="gray" truncate style={{ maxWidth: 420 }}>{c.summary}</Text>}</Link>}
                       </Table.RowHeaderCell>
                       <Table.Cell>
                         <Flex gap="2" align="center">

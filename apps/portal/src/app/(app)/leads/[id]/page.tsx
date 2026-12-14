@@ -65,6 +65,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
                     const rep = one(c.rep as unknown as { full_name: string; email: string } | null);
                     return (
                       <li key={c.id}>
+                        <Link href={`/calls/${c.id}`} className="row-link">
                         <Flex justify="between" gap="3" wrap="wrap">
                           <Flex gap="2" align="center">
                             <Text size="2" weight="medium">{OUTCOME[c.outcome] ?? c.outcome}</Text>
@@ -76,6 +77,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
                         {c.summary && <Text as="p" size="2" mt="1">{c.summary}</Text>}
                         {c.next_step && <Text as="p" size="1" color="gray" mt="1">Next: {c.next_step}</Text>}
                         {c.no_app_reason && <Text as="p" size="1" color="gray" mt="1">Not in DialTap: {NO_APP_REASONS[c.no_app_reason] ?? c.no_app_reason}</Text>}
+                        </Link>
                       </li>
                     );
                   })}

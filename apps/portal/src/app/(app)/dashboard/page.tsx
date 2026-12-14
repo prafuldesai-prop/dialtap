@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { Badge, Button, Flex, Table, Text } from "@radix-ui/themes";
-import { CheckCircle, Circle, PhoneCall, CalendarCheck, ArrowRight } from "@phosphor-icons/react/dist/ssr";
+import { CheckCircle, Circle, PhoneCall, CalendarCheck, ArrowRight, CaretRight, DownloadSimple } from "@phosphor-icons/react/dist/ssr";
 import { PageHeader } from "@/components/PageHeader";
 import { Topbar } from "@/components/Topbar";
 import { Stat } from "@/components/Stat";
 import { displayName, requireMe, type Me } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { fmtWhen, OUTCOME, startOfTodayIso } from "@/lib/format";
+import { latestRelease } from "@/lib/releases";
 
 export const metadata = { title: "Dashboard" };
 
@@ -24,13 +25,14 @@ async function AdminDashboard({ me }: { me: Me }) {
   const db = await createClient();
   const today = startOfTodayIso();
   const now = new Date().toISOString();
-  const [reps, callsToday, overdue, leads, keys, projects] = await Promise.all([
+  const [reps, callsToday, overdue, leads, keys, projects, release] = await Promise.all([
     db.from("profiles").select("id, full_name, email, active").eq("role", "rep").order("full_name"),
     db.from("calls").select("rep_id, connected, call_at").gte("call_at", today),
     db.from("followups").select("id", { count: "exact", head: true }).eq("status", "open").lt("due_at", now),
     db.from("leads").select("id", { count: "exact", head: true }),
     db.from("api_keys").select("provider"),
     db.from("projects").select("id", { count: "exact", head: true }),
+    latestRelease(),
   ]);
   const calls = callsToday.data ?? [];
   const activeReps = (reps.data ?? []).filter((r) => r.active);
@@ -47,6 +49,7 @@ async function AdminDashboard({ me }: { me: Me }) {
     { done: activeReps.length > 0, label: "Create accounts for your sales reps", href: "/team" },
     { done: (leads.count ?? 0) > 0, label: "Import leads and assign them to reps", href: "/leads" },
     { done: false, label: "Check the follow-up rules suit your team", href: "/settings/followup-rules" },
+    { done: !!release, label: "Publish the desktop app for your reps", href: "/download" },
     { done: (projects.count ?? 0) > 0, label: "Create a project pool and upload its documents", href: null },
   ];
   const setupLeft = setup.filter((s) => !s.done).length;
@@ -124,68 +127,101 @@ async function RepDashboard({ me }: { me: Me }) {
   const today = startOfTodayIso();
   const now = new Date().toISOString();
   const endOfToday = new Date(new Date(today).getTime() + 86_400_000).toISOString();
-  const [calls, due, myLeads, recent] = await Promise.all([
-    db.from("calls").select("connected").eq("rep_id", me.id).gte("call_at", today),
-    db.from("followups").select("id, due_at, note, leads(name, company)").eq("rep_id", me.id).eq("status", "open").lt("due_at", endOfToday).order("due_at").limit(8),
-    db.from("leads").select("id", { count: "exact", head: true }).eq("owner_id", me.id).not("status", "in", "(won,lost,invalid,dnc)"),
-    db.from("calls").select("id, outcome, call_at, leads(name)").eq("rep_id", me.id).order("call_at", { ascending: false }).limit(6),
+  const [calls, due, upcoming, myLeads, recent, release] = await Promise.all([
+    db.from("calls").select("connected, duration_s").eq("rep_id", me.id).gte("call_at", today),
+    db.from("followups").select("id, due_at, note, lead:leads(id, name, company)").eq("rep_id", me.id).eq("status", "open").lt("due_at", endOfToday).order("due_at").limit(10),
+    db.from("followups").select("id", { count: "exact", head: true }).eq("rep_id", me.id).eq("status", "open").gte("due_at", endOfToday),
+    db.from("leads").select("id", { count: "exact", head: true }).eq("owner_id", me.id).eq("status", "new"),
+    db.from("calls").select("id, outcome, connected, call_at, lead:leads(name)").eq("rep_id", me.id).order("call_at", { ascending: false }).limit(6),
+    latestRelease(),
   ]);
   const c = calls.data ?? [];
+  const connected = c.filter((x) => x.connected).length;
+  const talkMin = Math.round(c.reduce((sum, x) => sum + (x.duration_s ?? 0), 0) / 60);
   const dueRows = due.data ?? [];
   const overdue = dueRows.filter((f) => f.due_at < now).length;
-  type LeadRef = { name: string; company?: string | null } | null;
-  const lead = (l: unknown) => (Array.isArray(l) ? l[0] : l) as LeadRef;
+  const newLeads = myLeads.count ?? 0;
+  const lead = (l: unknown) => (Array.isArray(l) ? l[0] : l) as { id?: number; name: string; company?: string | null } | null;
 
   return (
     <>
       <Topbar crumb="Dashboard" />
       <div className="content">
-        <PageHeader title={`${greeting()}, ${displayName(me).split(" ")[0]}`} sub="Your calls and follow-ups for today." />
+        <PageHeader
+          title={`${greeting()}, ${displayName(me).split(" ")[0]}`}
+          sub={dueRows.length ? `You have ${dueRows.length} follow-up${dueRows.length === 1 ? "" : "s"} to make today.` : "No follow-ups due today."}
+        />
         <div className="panel stats" style={{ marginBottom: 20 }}>
-          <Stat label="My calls today" value={c.length} />
-          <Stat label="Connected" value={c.filter((x) => x.connected).length} />
-          <Stat label="Follow-ups due today" value={dueRows.length} />
-          <Stat label="Overdue" value={overdue} tone={overdue ? "red" : undefined} />
+          <Stat label="Calls today" value={c.length} />
+          <Stat label="Connected" value={connected} note={c.length ? `${Math.round((connected / c.length) * 100)}% of calls` : undefined} />
+          <Stat label="Talk time" value={<>{talkMin}<span className="stat-unit"> min</span></>} />
+          <Stat label="Follow-ups due" value={dueRows.length} tone={overdue ? "red" : undefined} note={overdue ? `${overdue} overdue` : undefined} />
         </div>
         <div className="grid-2">
           <section className="panel">
-            <div className="panel-head"><Text weight="medium">Follow-ups due</Text><Text size="1" color="gray">{myLeads.count ?? 0} open leads</Text></div>
+            <div className="panel-head">
+              <Text weight="medium">Next up</Text>
+              <Link href="/followups" className="head-link">All follow-ups</Link>
+            </div>
             {dueRows.length === 0 ? (
-              <div className="empty"><CalendarCheck size={26} /><Text size="2">Nothing due today. New leads are in My leads.</Text></div>
+              <div className="empty">
+                <CalendarCheck size={26} />
+                <Text size="2">Nothing due today{upcoming.count ? `. ${upcoming.count} planned for later.` : "."}</Text>
+                {newLeads > 0 && <Button asChild size="2" variant="soft"><Link href="/leads?status=new">Call new leads ({newLeads})</Link></Button>}
+              </div>
             ) : (
-              <Table.Root size="2">
-                <Table.Body>
-                  {dueRows.map((f) => (
-                    <Table.Row key={f.id}>
-                      <Table.RowHeaderCell>
-                        <Text weight="medium">{lead(f.leads)?.name}</Text>
-                        {lead(f.leads)?.company && <Text color="gray"> {lead(f.leads)?.company}</Text>}
-                        {f.note && <Text as="div" size="1" color="gray">{f.note}</Text>}
-                      </Table.RowHeaderCell>
-                      <Table.Cell justify="end">
-                        <Badge color={f.due_at < now ? "red" : "gray"} variant="soft">{fmtWhen(f.due_at)}</Badge>
-                      </Table.Cell>
-                    </Table.Row>
+              <ul className="due-list">
+                {dueRows.map((f) => {
+                  const l = lead(f.lead);
+                  const late = f.due_at < now;
+                  return (
+                    <li key={f.id}>
+                      <Link href={l?.id ? `/leads/${l.id}` : "/followups"} className="due-row">
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <Text as="div" size="2" weight="medium" truncate>{l?.name}{l?.company && <Text color="gray" weight="regular">, {l.company}</Text>}</Text>
+                          {f.note && <Text as="div" size="1" color="gray" truncate>{f.note}</Text>}
+                        </div>
+                        <Badge color={late ? "red" : "gray"} variant="soft">{late ? `Overdue, ${fmtWhen(f.due_at)}` : fmtWhen(f.due_at)}</Badge>
+                        <CaretRight size={14} color="var(--gray-9)" />
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+          <div style={{ display: "grid", gap: 20, alignContent: "start" }}>
+            <section className="panel">
+              <div className="panel-head"><Text weight="medium">Recent calls</Text><Link href="/calls" className="head-link">My calls</Link></div>
+              {(recent.data ?? []).length === 0 ? (
+                <div className="empty"><PhoneCall size={26} /><Text size="2">Calls you take in the DialTap desktop app show up here with their transcript.</Text></div>
+              ) : (
+                <ul className="due-list">
+                  {(recent.data ?? []).map((r) => (
+                    <li key={r.id}>
+                      <Link href={`/calls/${r.id}`} className="due-row">
+                        <Text size="2" truncate style={{ flex: 1 }}>{lead(r.lead)?.name}</Text>
+                        <Text size="1" color={r.connected ? undefined : "gray"} style={{ whiteSpace: "nowrap" }}>{OUTCOME[r.outcome] ?? r.outcome}</Text>
+                        <Text size="1" color="gray" style={{ whiteSpace: "nowrap" }}>{fmtWhen(r.call_at)}</Text>
+                      </Link>
+                    </li>
                   ))}
-                </Table.Body>
-              </Table.Root>
-            )}
-          </section>
-          <section className="panel">
-            <div className="panel-head"><Text weight="medium">Recent calls</Text></div>
-            {(recent.data ?? []).length === 0 ? (
-              <div className="empty"><PhoneCall size={26} /><Text size="2">Calls you take in the DialTap desktop app show up here.</Text></div>
-            ) : (
-              <Flex direction="column" p="2">
-                {(recent.data ?? []).map((r) => (
-                  <Flex key={r.id} justify="between" align="center" p="2" gap="3">
-                    <Text size="2" truncate>{lead(r.leads)?.name}</Text>
-                    <Text size="1" color="gray" style={{ whiteSpace: "nowrap" }}>{OUTCOME[r.outcome] ?? r.outcome}, {fmtWhen(r.call_at)}</Text>
-                  </Flex>
-                ))}
+                </ul>
+              )}
+            </section>
+            <section className="panel app-card">
+              <Flex align="start" gap="3">
+                <DownloadSimple size={22} color="var(--jade-10)" style={{ flexShrink: 0, marginTop: 2 }} />
+                <div style={{ flex: 1 }}>
+                  <Text as="div" size="2" weight="medium">DialTap for Windows{release ? ` ${release.version}` : ""}</Text>
+                  <Text as="p" size="1" color="gray" mt="1">
+                    {release ? "Take calls with Vani listening. Install once; it updates itself." : "Your admin hasn't published the desktop app yet."}
+                  </Text>
+                </div>
+                {release && <Button asChild size="2" variant="soft"><Link href="/download">Get the app</Link></Button>}
               </Flex>
-            )}
-          </section>
+            </section>
+          </div>
         </div>
       </div>
     </>

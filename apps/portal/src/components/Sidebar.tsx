@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Avatar, DropdownMenu, Flex, Text } from "@radix-ui/themes";
 import {
-  SquaresFour, AddressBook, UsersThree, Key, UserCircle, SignOut, CaretUpDown, CalendarCheck, PhoneCall, ArrowsClockwise,
+  SquaresFour, AddressBook, UsersThree, Key, UserCircle, SignOut, CaretUpDown, CalendarCheck, PhoneCall, ArrowsClockwise, DownloadSimple,
 } from "@phosphor-icons/react";
 import type { Role } from "@/lib/auth";
 import { Wordmark } from "./Wordmark";
@@ -18,6 +18,7 @@ function items(role: Role): { group: string | null; items: Item[] }[] {
     { href: "/leads", label: role === "admin" ? "Leads" : "My leads", icon: <AddressBook {...ICON} /> },
     { href: "/followups", label: "Follow-ups", icon: <CalendarCheck {...ICON} /> },
     { href: "/calls", label: role === "admin" ? "Calls" : "My calls", icon: <PhoneCall {...ICON} /> },
+    { href: "/download", label: "Desktop app", icon: <DownloadSimple {...ICON} /> },
   ];
   if (role === "rep") return [{ group: null, items: work }];
   return [

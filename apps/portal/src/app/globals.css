@@ -109,3 +109,34 @@ body { min-height: 100dvh; }
 .fu-list { list-style: none; margin: 0; padding: 6px 18px 10px; display: grid; gap: 2px; }
 .fu-list li { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
 .fu-closed { opacity: .6; }
+.dropzone-sm { padding: 22px 16px; }
+.file-input { font: inherit; font-size: 13px; color: var(--gray-11); }
+.release-hero { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 24px; flex-wrap: wrap;
+  background: linear-gradient(135deg, var(--jade-a2), transparent 60%); border-radius: var(--panel-radius); }
+.steps { margin: 0; padding: 8px 18px 14px 40px; display: grid; gap: 14px; }
+.steps li::marker { color: var(--jade-11); font-weight: 600; font-variant-numeric: tabular-nums; }
+.steps li p { margin-top: 2px; }
+.needs { list-style: none; margin: 0; padding: 10px 18px 12px; display: grid; gap: 10px; }
+.needs li { display: flex; align-items: center; gap: 10px; }
+.needs svg { color: var(--jade-10); flex-shrink: 0; }
+.title-link { color: inherit; text-decoration: none; }
+.title-link:hover { color: var(--jade-11); }
+.audio-row { padding: 12px 18px; border-bottom: 1px solid var(--gray-a3); }
+.audio-row audio { width: 100%; height: 36px; }
+.transcript { list-style: none; margin: 0; padding: 14px 18px 18px; display: grid; gap: 12px; max-height: 70vh; overflow-y: auto; }
+.transcript li { max-width: 82%; padding: 10px 12px; border-radius: 8px; }
+.transcript li p { margin: 0; line-height: 1.5; }
+.t-customer { background: var(--gray-a3); justify-self: start; }
+.t-rep { background: var(--jade-a3); justify-self: end; }
+.read-list { margin: 0; padding-left: 16px; display: grid; gap: 4px; }
+.read-jade li::marker { color: var(--jade-10); }
+.read-amber li::marker { color: var(--amber-10); }
+.read-red li::marker { color: var(--red-10); }
+.coach { padding: 10px 12px; border-radius: 8px; background: var(--amber-a2); color: var(--amber-11); }
+.stat-unit { font-size: 15px; font-weight: 400; color: var(--gray-11); }
+.head-link { font-size: 13px; color: var(--jade-11); text-decoration: none; }
+.head-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.due-list { list-style: none; margin: 0; padding: 6px 8px; }
+.due-row { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 6px; color: inherit; text-decoration: none; }
+.due-row:hover { background: var(--gray-a2); }
+.app-card { padding: 16px 18px; background: linear-gradient(135deg, var(--jade-a2), transparent 70%), var(--color-panel-solid); }
