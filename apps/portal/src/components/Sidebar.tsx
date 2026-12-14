@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Avatar, DropdownMenu, Flex, Text } from "@radix-ui/themes";
 import {
-  SquaresFour, AddressBook, UsersThree, Key, UserCircle, SignOut, CaretUpDown,
+  SquaresFour, AddressBook, UsersThree, Key, UserCircle, SignOut, CaretUpDown, CalendarCheck, PhoneCall, ArrowsClockwise,
 } from "@phosphor-icons/react";
 import type { Role } from "@/lib/auth";
 import { Wordmark } from "./Wordmark";
@@ -16,6 +16,8 @@ function items(role: Role): { group: string | null; items: Item[] }[] {
   const work: Item[] = [
     { href: "/dashboard", label: "Dashboard", icon: <SquaresFour {...ICON} /> },
     { href: "/leads", label: role === "admin" ? "Leads" : "My leads", icon: <AddressBook {...ICON} /> },
+    { href: "/followups", label: "Follow-ups", icon: <CalendarCheck {...ICON} /> },
+    { href: "/calls", label: role === "admin" ? "Calls" : "My calls", icon: <PhoneCall {...ICON} /> },
   ];
   if (role === "rep") return [{ group: null, items: work }];
   return [
@@ -24,6 +26,7 @@ function items(role: Role): { group: string | null; items: Item[] }[] {
       group: "Administration",
       items: [
         { href: "/team", label: "Team", icon: <UsersThree {...ICON} /> },
+        { href: "/settings/followup-rules", label: "Follow-up rules", icon: <ArrowsClockwise {...ICON} /> },
         { href: "/settings/api-keys", label: "API keys", icon: <Key {...ICON} /> },
       ],
     },

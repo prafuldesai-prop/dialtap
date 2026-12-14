@@ -1,65 +1,66 @@
-import { Badge, Table, Text } from "@radix-ui/themes";
-import { AddressBook } from "@phosphor-icons/react/dist/ssr";
+import Link from "next/link";
+import { Flex, Text } from "@radix-ui/themes";
 import { PageHeader } from "@/components/PageHeader";
 import { Topbar } from "@/components/Topbar";
 import { displayName, requireMe } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { fmtWhen, LEAD_STATUS } from "@/lib/format";
+import { LeadsFilters, LeadsTable, type LeadRow, type Rep } from "./LeadsClient";
+import { ImportLeads } from "./ImportLeads";
+import { AddLead } from "./AddLead";
 
 export const metadata = { title: "Leads" };
+const PAGE = 50;
 
-export default async function LeadsPage() {
+export default async function LeadsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const me = await requireMe();
-  const db = await createClient();
-  const { data: leads } = await db
-    .from("leads")
-    .select("id, name, company, phone, status, last_contact_at, owner:profiles(full_name, email)")
-    .order("updated_at", { ascending: false })
-    .limit(200);
+  const sp = await searchParams;
   const isAdmin = me.role === "admin";
-  type Owner = { full_name: string; email: string } | null;
-  const owner = (o: unknown) => (Array.isArray(o) ? o[0] : o) as Owner;
+  const db = await createClient();
+  const page = Math.max(1, Number(sp.page) || 1);
+  const q = (sp.q ?? "").replace(/[,()%*\\]/g, " ").trim();
+
+  let query = db
+    .from("leads")
+    .select("id, name, company, phone, city, status, temperature, flagged, last_contact_at, owner_id", { count: "exact" })
+    .order("updated_at", { ascending: false })
+    .range((page - 1) * PAGE, page * PAGE - 1);
+  if (q) query = query.or(`name.ilike.%${q}%,company.ilike.%${q}%,phone.ilike.%${q}%,city.ilike.%${q}%`);
+  if (sp.status) query = query.eq("status", sp.status);
+  if (isAdmin && sp.owner === "none") query = query.is("owner_id", null);
+  else if (isAdmin && sp.owner) query = query.eq("owner_id", sp.owner);
+  const [{ data: leads, count }, { data: reps }] = await Promise.all([
+    query,
+    isAdmin ? db.from("profiles").select("id, full_name, email").eq("active", true).order("full_name") : Promise.resolve({ data: [] }),
+  ]);
+  const repList: Rep[] = (reps ?? []).map((r) => ({ id: r.id, name: displayName(r) }));
+  const total = count ?? 0;
+  const pages = Math.max(1, Math.ceil(total / PAGE));
+  const link = (p: number) => {
+    const u = new URLSearchParams(Object.entries(sp).filter(([, v]) => v) as [string, string][]);
+    u.set("page", String(p));
+    return `/leads?${u}`;
+  };
 
   return (
     <>
       <Topbar crumb={isAdmin ? "Leads" : "My leads"} />
       <div className="content">
-        <PageHeader title={isAdmin ? "Leads" : "My leads"} sub={isAdmin ? "Every lead, with who owns it." : "Leads assigned to you."} />
-        <section className="panel">
-          {!leads?.length ? (
-            <div className="empty">
-              <AddressBook size={26} />
-              <Text size="2">{isAdmin ? "No leads yet. Lead import and assignment arrive in the next phase." : "No leads assigned to you yet."}</Text>
-            </div>
-          ) : (
-            <Table.Root size="2">
-              <Table.Header>
-                <Table.Row>
-                  <Table.ColumnHeaderCell>Lead</Table.ColumnHeaderCell>
-                  <Table.ColumnHeaderCell>Phone</Table.ColumnHeaderCell>
-                  <Table.ColumnHeaderCell>Status</Table.ColumnHeaderCell>
-                  {isAdmin && <Table.ColumnHeaderCell>Owner</Table.ColumnHeaderCell>}
-                  <Table.ColumnHeaderCell>Last contact</Table.ColumnHeaderCell>
-                </Table.Row>
-              </Table.Header>
-              <Table.Body>
-                {leads.map((l) => {
-                  const s = LEAD_STATUS[l.status] ?? { label: l.status, color: "gray" as const };
-                  const o = owner(l.owner);
-                  return (
-                    <Table.Row key={l.id}>
-                      <Table.RowHeaderCell><Text weight="medium">{l.name}</Text>{l.company && <Text as="div" size="1" color="gray">{l.company}</Text>}</Table.RowHeaderCell>
-                      <Table.Cell><Text className="tabular">{l.phone ?? "-"}</Text></Table.Cell>
-                      <Table.Cell><Badge color={s.color} variant="soft">{s.label}</Badge></Table.Cell>
-                      {isAdmin && <Table.Cell>{o ? displayName(o) : <Text color="gray">Unassigned</Text>}</Table.Cell>}
-                      <Table.Cell><Text color="gray">{fmtWhen(l.last_contact_at)}</Text></Table.Cell>
-                    </Table.Row>
-                  );
-                })}
-              </Table.Body>
-            </Table.Root>
-          )}
-        </section>
+        <PageHeader
+          title={isAdmin ? "Leads" : "My leads"}
+          sub={isAdmin ? "Import, assign and track every lead." : "Leads assigned to you. Open one to log a call or set a follow-up."}
+          actions={isAdmin ? <><ImportLeads reps={repList} /><AddLead reps={repList} /></> : undefined}
+        />
+        <LeadsFilters isAdmin={isAdmin} reps={repList} />
+        <LeadsTable leads={(leads ?? []) as LeadRow[]} reps={repList} isAdmin={isAdmin} filtered={!!(q || sp.status || sp.owner)} />
+        {total > PAGE && (
+          <Flex justify="between" align="center" mt="3">
+            <Text size="2" color="gray" className="tabular">{(page - 1) * PAGE + 1}-{Math.min(page * PAGE, total)} of {total}</Text>
+            <Flex gap="3">
+              {page > 1 && <Link href={link(page - 1)}>Previous</Link>}
+              {page < pages && <Link href={link(page + 1)}>Next</Link>}
+            </Flex>
+          </Flex>
+        )}
       </div>
     </>
   );

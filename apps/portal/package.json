@@ -16,12 +16,15 @@
     "@supabase/supabase-js": "^2.58.0",
     "geist": "^1.9.2",
     "next": "16.4.6",
+    "papaparse": "^5.7.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "read-excel-file": "^9.3.27",
     "server-only": "^0.0.1"
   },
   "devDependencies": {
     "@types/node": "^22",
+    "@types/papaparse": "^5.5.3",
     "@types/pg": "^8.11.0",
     "@types/react": "^19",
     "@types/react-dom": "^19",

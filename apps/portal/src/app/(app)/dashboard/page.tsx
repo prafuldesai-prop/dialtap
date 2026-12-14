@@ -46,6 +46,7 @@ async function AdminDashboard({ me }: { me: Me }) {
     { done: keySet.has("deepgram") && keySet.has("anthropic"), label: "Add the Deepgram and Anthropic API keys", href: "/settings/api-keys" },
     { done: activeReps.length > 0, label: "Create accounts for your sales reps", href: "/team" },
     { done: (leads.count ?? 0) > 0, label: "Import leads and assign them to reps", href: "/leads" },
+    { done: false, label: "Check the follow-up rules suit your team", href: "/settings/followup-rules" },
     { done: (projects.count ?? 0) > 0, label: "Create a project pool and upload its documents", href: null },
   ];
   const setupLeft = setup.filter((s) => !s.done).length;

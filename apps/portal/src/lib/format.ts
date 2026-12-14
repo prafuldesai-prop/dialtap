@@ -18,9 +18,13 @@ export function fmtDay(iso: string | null | undefined) {
 
 export function fmtWhen(iso: string | null | undefined) {
   if (!iso) return "-";
-  const d = new Date(iso);
-  const today = startOfTodayIso();
-  return d.toISOString() >= today ? fmtTime(iso) : `${fmtDay(iso)}, ${fmtTime(iso)}`;
+  const t = new Date(iso).getTime();
+  const today = new Date(startOfTodayIso()).getTime();
+  const day = 86_400_000;
+  if (t >= today && t < today + day) return fmtTime(iso);
+  if (t >= today + day && t < today + 2 * day) return `Tomorrow, ${fmtTime(iso)}`;
+  if (t >= today - day && t < today) return `Yesterday, ${fmtTime(iso)}`;
+  return `${fmtDay(iso)}, ${fmtTime(iso)}`;
 }
 
 export const LEAD_STATUS: Record<string, { label: string; color: "gray" | "jade" | "amber" | "blue" | "red" | "grass" | "orange" }> = {
