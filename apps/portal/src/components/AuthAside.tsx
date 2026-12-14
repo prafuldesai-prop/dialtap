@@ -1,16 +1,28 @@
-import { Heading, Text } from "@radix-ui/themes";
+import { ArrowsClockwise, Sparkle, Waveform } from "@phosphor-icons/react/dist/ssr";
+
+const POINTS = [
+  { icon: <Waveform size={18} />, title: "Both sides of every call", body: "Your rep and the customer, recorded and transcribed separately." },
+  { icon: <Sparkle size={18} />, title: "Vani reads the call live", body: "Mood, buying signals and objections, with the next line ready." },
+  { icon: <ArrowsClockwise size={18} />, title: "Follow-ups that don't slip", body: "Every call ends with a next step and a due time." },
+];
 
 export function AuthAside() {
   return (
-    <aside className="auth-side" aria-hidden>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img className="mark-bg" src="/mark.svg" alt="" />
-      <Heading size="7" weight="medium" style={{ maxWidth: 440, letterSpacing: "-0.6px", lineHeight: 1.2 }}>
-        Every call, heard on both sides. Vani keeps the next line ready.
-      </Heading>
-      <Text as="p" size="3" mt="3" style={{ maxWidth: 420, color: "#bfe3cf" }}>
-        Leads, follow-ups and project knowledge in one place for your sales team.
-      </Text>
+    <aside className="auth-side">
+      <div className="auth-side-inner">
+        <h2 className="auth-side-title">The calling workspace for your sales team.</h2>
+        <ul className="auth-points">
+          {POINTS.map((p) => (
+            <li key={p.title}>
+              <span className="auth-point-icon" aria-hidden>{p.icon}</span>
+              <span>
+                <b>{p.title}</b>
+                <span>{p.body}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
     </aside>
   );
 }

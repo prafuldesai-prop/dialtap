@@ -1,5 +1,4 @@
 import { redirect } from "next/navigation";
-import { Heading, Text } from "@radix-ui/themes";
 import { AuthAside } from "@/components/AuthAside";
 import { Wordmark } from "@/components/Wordmark";
 import { createAdminClient } from "@/lib/supabase/server";
@@ -16,10 +15,14 @@ export default async function LoginPage() {
   return (
     <main className="auth">
       <section className="auth-form">
-        <Wordmark />
-        <Heading size="7" mt="7" mb="2" weight="medium">Sign in</Heading>
-        <Text as="p" size="2" color="gray" mb="6">Your admin creates accounts. Ask them if you don&apos;t have one.</Text>
-        <LoginForm />
+        <div className="auth-top"><Wordmark size={30} /></div>
+        <div className="auth-card">
+          <h1 className="auth-title">Sign in to DialTap</h1>
+          <p className="auth-sub">Use the work email your admin set up for you.</p>
+          <LoginForm />
+          <p className="auth-help">Forgot your password, or don&apos;t have an account? Your admin can reset or create it from Team.</p>
+        </div>
+        <p className="auth-foot">DialTap by Propelius Technologies</p>
       </section>
       <AuthAside />
     </main>

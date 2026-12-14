@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, DataList, Flex, Text } from "@radix-ui/themes";
-import { ArrowLeft, Flag, Phone } from "@phosphor-icons/react/dist/ssr";
+import { ArrowBendDownRight, ArrowLeft, Books, Buildings, CalendarCheck, ClockCounterClockwise, EnvelopeSimple, Flag, MapPin, NotePencil, Phone, PhoneCall, PhoneIncoming, PhoneX, UserCircle } from "@phosphor-icons/react/dist/ssr";
+import { Person } from "@/components/Person";
 import { Topbar } from "@/components/Topbar";
 import { displayName, requireMe } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { fmtWhen, LEAD_STATUS, OUTCOME } from "@/lib/format";
+import { fmtWhen, LEAD_STATUS, OUTCOME, OUTCOME_COLOR } from "@/lib/format";
 import { NO_APP_REASONS } from "@/lib/crm";
 import { EditLead, FollowupList, LogCall, AddFollowup } from "./LeadClient";
 
@@ -32,54 +33,93 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
   const extra = Object.entries((lead.extra as Record<string, string>) ?? {});
   const open = (followups ?? []).filter((f) => f.status === "open");
 
+  const now = new Date().toISOString();
+  const nextUp = [...open].sort((a, b) => a.due_at.localeCompare(b.due_at))[0] ?? null;
+  const lastCall = calls?.[0] ?? null;
+  const initials = lead.name.split(/\s+/).filter(Boolean).slice(0, 2).map((p: string) => p[0]).join("").toUpperCase();
+  const tel = lead.phone ? `tel:${lead.phone.replace(/[^\d+]/g, "")}` : null;
+
   return (
     <>
-      <Topbar crumb={me.role === "admin" ? "Leads" : "My leads"} />
+      <Topbar crumb={`${me.role === "admin" ? "Leads" : "My leads"} / ${lead.name}`} />
       <div className="content">
         <Link href="/leads" className="back-link"><ArrowLeft size={14} /> All leads</Link>
-        <Flex justify="between" align="start" gap="4" wrap="wrap" mt="2" mb="5">
-          <div>
-            <Flex align="center" gap="2">
-              <h1 className="lead-title">{lead.name}</h1>
-              {lead.flagged && <Flag size={18} weight="fill" color="var(--amber-10)" aria-label="Flagged" />}
-            </Flex>
-            <Flex gap="2" align="center" mt="1" wrap="wrap">
-              <Badge color={status.color} variant="soft">{status.label}</Badge>
-              {lead.temperature && <Badge color={lead.temperature === "hot" ? "red" : lead.temperature === "warm" ? "amber" : "blue"} variant="soft">{lead.temperature[0].toUpperCase() + lead.temperature.slice(1)}</Badge>}
-              <Text size="2" color="gray">{[lead.company, lead.city].filter(Boolean).join(", ")}</Text>
-              {project && lead.project_id && <Link href={`/projects/${lead.project_id}`} className="head-link">{project.name}</Link>}
-            </Flex>
+        <header className="record-head">
+          <div className="record-id">
+            <span className="record-tile" aria-hidden>{initials || "?"}</span>
+            <div style={{ minWidth: 0 }}>
+              <h1 className="record-title">
+                {lead.name}
+                {lead.flagged && <Flag size={18} weight="fill" color="var(--amber-10)" aria-label="Flagged as a real chance" />}
+                <Badge color={status.color} variant="soft">{status.label}</Badge>
+                {lead.temperature && <Badge color={lead.temperature === "hot" ? "red" : lead.temperature === "warm" ? "amber" : "blue"} variant="soft">{lead.temperature[0].toUpperCase() + lead.temperature.slice(1)}</Badge>}
+              </h1>
+              <div className="record-meta">
+                {lead.company && <span><Buildings size={15} />{lead.company}</span>}
+                {lead.city && <span><MapPin size={15} />{lead.city}</span>}
+                {lead.email && <a href={`mailto:${lead.email}`}><EnvelopeSimple size={15} />{lead.email}</a>}
+                {project && lead.project_id && <Link href={`/projects/${lead.project_id}`}><Books size={15} />{project.name}</Link>}
+              </div>
+            </div>
           </div>
-          {lead.phone && (
-            <a className="phone-chip tabular" href={`tel:${lead.phone.replace(/[^\d+]/g, "")}`}><Phone size={16} weight="fill" /> {lead.phone}</a>
+          {tel && (
+            <div className="record-actions">
+              <a className="phone-chip tabular" href={tel}><Phone size={16} weight="fill" /> {lead.phone}</a>
+            </div>
           )}
-        </Flex>
+        </header>
 
-        <div className="grid-2">
-          <div style={{ display: "grid", gap: 20, alignContent: "start" }}>
+        <section className="panel facts" aria-label="At a glance">
+          <div className="fact">
+            <div className="fact-label"><UserCircle size={14} /> Owner</div>
+            <div className="fact-value">{owner ? <Person name={displayName(owner)} /> : <span className="muted">Unassigned</span>}</div>
+          </div>
+          <div className="fact">
+            <div className="fact-label"><PhoneCall size={14} /> Calls</div>
+            <div className="fact-value tabular">{calls?.length ?? 0}</div>
+          </div>
+          <div className="fact">
+            <div className="fact-label"><ClockCounterClockwise size={14} /> Last call</div>
+            <div className={`fact-value${lastCall ? "" : " muted"}`}>{lastCall ? `${fmtWhen(lastCall.call_at)}, ${(OUTCOME[lastCall.outcome] ?? lastCall.outcome).toLowerCase()}` : "Not called yet"}</div>
+          </div>
+          <div className="fact">
+            <div className="fact-label"><CalendarCheck size={14} /> Next follow-up</div>
+            <div className={`fact-value${!nextUp ? " muted" : nextUp.due_at < now ? " red" : ""}`}>{nextUp ? `${fmtWhen(nextUp.due_at)}${nextUp.due_at < now ? ", overdue" : ""}` : "None planned"}</div>
+          </div>
+        </section>
+
+        <div className="grid-main">
+          <div className="col">
             {isOwner && <LogCall leadId={id} />}
             <section className="panel">
-              <div className="panel-head"><Text weight="medium">Calls</Text><Text size="1" color="gray" className="tabular">{calls?.length ?? 0}</Text></div>
+              <div className="panel-head"><span className="panel-title">Activity</span><Text size="1" color="gray" className="tabular">{calls?.length ?? 0} {calls?.length === 1 ? "call" : "calls"}</Text></div>
               {!calls?.length ? (
-                <div className="empty"><Text size="2">No calls yet.{isOwner ? " Calls taken in the DialTap desktop app appear here with their transcript." : ""}</Text></div>
+                <div className="empty">
+                  <PhoneCall size={26} />
+                  <Text size="2">No calls yet.{isOwner ? " Calls taken in the DialTap desktop app appear here with their transcript." : ""}</Text>
+                </div>
               ) : (
-                <ol className="timeline">
+                <ol className="activity">
                   {calls.map((c) => {
                     const rep = one(c.rep as unknown as { full_name: string; email: string } | null);
+                    const tone = OUTCOME_COLOR[c.outcome] === "red" ? "bad" : c.connected ? "good" : "";
                     return (
                       <li key={c.id}>
-                        <Link href={`/calls/${c.id}`} className="row-link">
-                        <Flex justify="between" gap="3" wrap="wrap">
-                          <Flex gap="2" align="center">
-                            <Text size="2" weight="medium">{OUTCOME[c.outcome] ?? c.outcome}</Text>
-                            {c.interest && <Badge size="1" variant="soft" color={c.interest === "hot" ? "red" : c.interest === "warm" ? "amber" : "blue"}>{c.interest}</Badge>}
-                            {c.mode === "manual" && <Badge size="1" variant="outline" color="gray">Logged by hand</Badge>}
-                          </Flex>
-                          <Text size="1" color="gray">{fmtWhen(c.call_at)}{rep ? `, ${displayName(rep)}` : ""}{c.duration_s ? `, ${Math.round(c.duration_s / 60)} min` : ""}</Text>
-                        </Flex>
-                        {c.summary && <Text as="p" size="2" mt="1">{c.summary}</Text>}
-                        {c.next_step && <Text as="p" size="1" color="gray" mt="1">Next: {c.next_step}</Text>}
-                        {c.no_app_reason && <Text as="p" size="1" color="gray" mt="1">Not in DialTap: {NO_APP_REASONS[c.no_app_reason] ?? c.no_app_reason}</Text>}
+                        <span className={`act-icon ${tone}`} aria-hidden>
+                          {c.mode === "manual" ? <NotePencil size={16} /> : c.connected ? <PhoneIncoming size={16} /> : <PhoneX size={16} />}
+                        </span>
+                        <Link href={`/calls/${c.id}`} className="act-body">
+                          <div className="act-top">
+                            <Flex gap="2" align="center" wrap="wrap">
+                              <Badge variant="soft" color={OUTCOME_COLOR[c.outcome] ?? "gray"}>{OUTCOME[c.outcome] ?? c.outcome}</Badge>
+                              {c.interest && <Badge variant="outline" color={c.interest === "hot" ? "red" : c.interest === "warm" ? "amber" : "blue"}>{c.interest[0].toUpperCase() + c.interest.slice(1)}</Badge>}
+                              {c.mode === "manual" && <Text size="1" color="gray">Logged by hand</Text>}
+                            </Flex>
+                            <span className="act-when tabular">{fmtWhen(c.call_at)}{rep ? `, ${displayName(rep)}` : ""}{c.duration_s ? `, ${Math.max(1, Math.round(c.duration_s / 60))} min` : ""}</span>
+                          </div>
+                          {c.summary && <p className="act-text">{c.summary}</p>}
+                          {c.next_step && <div className="act-next"><ArrowBendDownRight size={14} /><span>{c.next_step}</span></div>}
+                          {c.no_app_reason && <Text as="p" size="1" color="gray" mt="2">Not in DialTap: {NO_APP_REASONS[c.no_app_reason] ?? c.no_app_reason}</Text>}
                         </Link>
                       </li>
                     );
@@ -89,14 +129,14 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
             </section>
           </div>
 
-          <div style={{ display: "grid", gap: 20, alignContent: "start" }}>
+          <div className="col">
             <section className="panel">
-              <div className="panel-head"><Text weight="medium">Follow-ups</Text>{open.length > 0 && <Badge variant="soft">{open.length} open</Badge>}</div>
+              <div className="panel-head"><span className="panel-title">Follow-ups</span>{open.length > 0 && <Badge variant="soft" color={nextUp && nextUp.due_at < now ? "red" : "jade"}>{open.length} open</Badge>}</div>
               <FollowupList items={followups ?? []} />
               <div style={{ padding: "0 18px 16px" }}><AddFollowup leadId={id} /></div>
             </section>
             <section className="panel">
-              <div className="panel-head"><Text weight="medium">Details</Text></div>
+              <div className="panel-head"><span className="panel-title">Details</span></div>
               <div className="panel-body">
                 <EditLead lead={lead} isAdmin={me.role === "admin"} ownerId={owner?.id ?? null}
                   reps={(reps.data ?? []).map((r) => ({ id: r.id, name: displayName(r) }))}
@@ -105,7 +145,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
             </section>
             {(extra.length > 0 || lead.source) && (
               <section className="panel">
-                <div className="panel-head"><Text weight="medium">From the import</Text></div>
+                <div className="panel-head"><span className="panel-title">From the import</span></div>
                 <div className="panel-body">
                   <DataList.Root size="2">
                     {lead.source && <DataList.Item><DataList.Label>Source</DataList.Label><DataList.Value>{lead.source}</DataList.Value></DataList.Item>}
