@@ -5,7 +5,8 @@ import { PageHeader } from "@/components/PageHeader";
 import { Topbar } from "@/components/Topbar";
 import { displayName, requireMe } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { fmtWhen, OUTCOME } from "@/lib/format";
+import { fmtWhen, OUTCOME, OUTCOME_COLOR } from "@/lib/format";
+import { Person } from "@/components/Person";
 import { CallsFilter } from "./CallsFilter";
 
 export const metadata = { title: "Calls" };
@@ -59,11 +60,11 @@ export default async function CallsPage({ searchParams }: { searchParams: Promis
                       </Table.RowHeaderCell>
                       <Table.Cell>
                         <Flex gap="2" align="center">
-                          <Text>{OUTCOME[c.outcome] ?? c.outcome}</Text>
+                          <Badge variant="soft" color={OUTCOME_COLOR[c.outcome] ?? "gray"}>{OUTCOME[c.outcome] ?? c.outcome}</Badge>
                           {c.mode === "manual" && <Badge size="1" variant="outline" color="gray">By hand</Badge>}
                         </Flex>
                       </Table.Cell>
-                      {me.role === "admin" && <Table.Cell>{rep ? displayName(rep) : "-"}</Table.Cell>}
+                      {me.role === "admin" && <Table.Cell>{rep ? <Person name={displayName(rep)} /> : "-"}</Table.Cell>}
                       <Table.Cell justify="end" className="tabular">{c.duration_s ? `${Math.round(c.duration_s / 60)} min` : "-"}</Table.Cell>
                     </Table.Row>
                   );

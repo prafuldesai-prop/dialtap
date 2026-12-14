@@ -6,6 +6,7 @@ import { AlertDialog, Badge, Button, Callout, Checkbox, Flex, Popover, Select, T
 import { AddressBook, Books, Flag, MagnifyingGlass, UserSwitch, WarningCircle } from "@phosphor-icons/react";
 import { fmtWhen, LEAD_STATUS } from "@/lib/format";
 import { assignLeads, deleteLeads, setLeadsProject } from "./actions";
+import { Person } from "@/components/Person";
 
 export interface Rep { id: string; name: string }
 export interface ProjectOpt { id: string; name: string }
@@ -189,7 +190,7 @@ export function LeadsTable({ leads, reps, projects, isAdmin, filtered }: { leads
                   </Table.RowHeaderCell>
                   <Table.Cell><Text className="tabular">{l.phone ?? "-"}</Text></Table.Cell>
                   <Table.Cell><Badge color={s.color} variant="soft">{s.label}</Badge></Table.Cell>
-                  {isAdmin && <Table.Cell>{l.owner_id ? repName.get(l.owner_id) ?? "Switched-off user" : <Text color="gray">Unassigned</Text>}</Table.Cell>}
+                  {isAdmin && <Table.Cell>{l.owner_id ? <Person name={repName.get(l.owner_id) ?? "Switched-off user"} /> : <Text color="gray">Unassigned</Text>}</Table.Cell>}
                   <Table.Cell><Text color="gray">{fmtWhen(l.last_contact_at)}</Text></Table.Cell>
                 </Table.Row>
               );

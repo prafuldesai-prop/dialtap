@@ -49,3 +49,9 @@ export function fmtBytes(n: number | null | undefined) {
   if (!n) return "-";
   return n >= 1_048_576 ? `${(n / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
 }
+
+/** Badge colour per call outcome: green for progress, amber for "try again", red for a closed door. */
+export const OUTCOME_COLOR: Record<string, "jade" | "amber" | "red" | "gray" | "blue"> = {
+  interested: "jade", meeting_booked: "blue", won: "jade", callback: "amber",
+  no_answer: "gray", busy: "gray", switched_off: "gray", wrong_number: "red", not_interested: "red", do_not_call: "red",
+};

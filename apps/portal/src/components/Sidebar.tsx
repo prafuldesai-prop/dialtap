@@ -7,16 +7,17 @@ import {
 } from "@phosphor-icons/react";
 import type { Role } from "@/lib/auth";
 import { Wordmark } from "./Wordmark";
+import { CommandPalette, SearchTrigger, type PaletteItem } from "./CommandPalette";
 
-interface Item { href: string; label: string; icon: React.ReactNode }
+interface Item { href: string; label: string; icon: React.ReactNode; count?: number }
 
 const ICON = { size: 18 } as const;
 
-function items(role: Role): { group: string | null; items: Item[] }[] {
+function items(role: Role, overdue: number): { group: string | null; items: Item[] }[] {
   const work: Item[] = [
     { href: "/dashboard", label: "Dashboard", icon: <SquaresFour {...ICON} /> },
     { href: "/leads", label: role === "admin" ? "Leads" : "My leads", icon: <AddressBook {...ICON} /> },
-    { href: "/followups", label: "Follow-ups", icon: <CalendarCheck {...ICON} /> },
+    { href: "/followups", label: "Follow-ups", icon: <CalendarCheck {...ICON} />, count: overdue },
     { href: "/calls", label: role === "admin" ? "Calls" : "My calls", icon: <PhoneCall {...ICON} /> },
     { href: "/projects", label: "Projects", icon: <Books {...ICON} /> },
     { href: "/download", label: "Desktop app", icon: <DownloadSimple {...ICON} /> },
@@ -36,20 +37,26 @@ function items(role: Role): { group: string | null; items: Item[] }[] {
   ];
 }
 
-export function Sidebar({ role, name, email, initials, signOut }: {
-  role: Role; name: string; email: string; initials: string; signOut: () => Promise<void>;
+export function Sidebar({ role, name, email, initials, signOut, overdue = 0 }: {
+  role: Role; name: string; email: string; initials: string; signOut: () => Promise<void>; overdue?: number;
 }) {
   const path = usePathname();
+  const groups = items(role, overdue);
+  const palette: PaletteItem[] = groups.flatMap((g) => g.items.map((it) => ({ href: it.href, label: it.label, group: g.group ?? "Go to", icon: it.icon })))
+    .concat([{ href: "/account", label: "Account and password", group: "Account", icon: <UserCircle {...ICON} /> }]);
   return (
     <aside className="sidebar">
-      <Link href="/dashboard" className="sidebar-brand" aria-label="DialTap home"><Wordmark /></Link>
+      <Link href="/dashboard" className="sidebar-brand" aria-label="DialTap home"><Wordmark size={28} /></Link>
+      <SearchTrigger />
+      <CommandPalette items={palette} />
       <nav className="nav" aria-label="Main">
-        {items(role).map((g, i) => (
+        {groups.map((g, i) => (
           <div key={i} style={{ display: "contents" }}>
             {g.group && <div className="nav-group">{g.group}</div>}
             {g.items.map((it) => (
               <Link key={it.href} href={it.href} aria-current={path === it.href || path.startsWith(it.href + "/") ? "page" : undefined}>
                 {it.icon}{it.label}
+                {!!it.count && <span className="nav-count" aria-label={`${it.count} overdue`}>{it.count > 99 ? "99+" : it.count}</span>}
               </Link>
             ))}
           </div>
@@ -58,8 +65,8 @@ export function Sidebar({ role, name, email, initials, signOut }: {
       <div className="sidebar-foot">
         <DropdownMenu.Root>
           <DropdownMenu.Trigger>
-            <button className="me" style={{ all: "unset", cursor: "pointer", display: "flex", alignItems: "center", gap: 10, width: "100%", padding: 6, borderRadius: 6, boxSizing: "border-box" }}>
-              <Avatar size="2" radius="full" fallback={initials} color="jade" variant="soft" />
+            <button className="me">
+              <Avatar size="2" radius="medium" fallback={initials} color="jade" variant="solid" />
               <Flex direction="column" style={{ minWidth: 0, flex: 1 }}>
                 <Text size="2" weight="medium" truncate>{name}</Text>
                 <Text size="1" color="gray" truncate>{role === "admin" ? "Admin" : "Sales rep"}</Text>
