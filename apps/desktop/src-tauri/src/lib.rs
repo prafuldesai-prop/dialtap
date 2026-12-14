@@ -166,9 +166,58 @@ mod app {
         Ok(())
     }
 
+    // ---- updates from the office server ----------------------------------------------------
+    // The server address changes with the office Wi-Fi, so the endpoint is passed in by the UI
+    // (the server it is signed in to). Updates are signed; the public key is in tauri.conf.json.
+
+    #[derive(Serialize)]
+    struct UpdateInfo {
+        current: String,
+        version: String,
+        notes: Option<String>,
+    }
+
+    fn updater_for(app: &AppHandle, server: &str) -> Result<tauri_plugin_updater::Updater, String> {
+        use tauri_plugin_updater::UpdaterExt;
+        let url = format!("{}/updates/latest.json", server.trim_end_matches('/'));
+        let url = tauri::Url::parse(&url).map_err(|e| format!("bad server address: {e}"))?;
+        app.updater_builder()
+            .endpoints(vec![url])
+            .map_err(|e| e.to_string())?
+            .timeout(std::time::Duration::from_secs(20))
+            .build()
+            .map_err(|e| e.to_string())
+    }
+
+    #[tauri::command]
+    fn app_version(app: AppHandle) -> String {
+        app.package_info().version.to_string()
+    }
+
+    /// Is a newer version published on the office server?
+    #[tauri::command]
+    async fn update_check(app: AppHandle, server: String) -> Result<Option<UpdateInfo>, String> {
+        let update = updater_for(&app, &server)?.check().await.map_err(|e| e.to_string())?;
+        Ok(update.map(|u| UpdateInfo { current: u.current_version.clone(), version: u.version.clone(), notes: u.body.clone() }))
+    }
+
+    /// Download, verify and install the update, then restart. Refused during a capture.
+    #[tauri::command]
+    async fn update_install(app: AppHandle, state: State<'_, Arc<AppState>>, server: String) -> Result<(), String> {
+        if state.capture.lock().unwrap().is_some() {
+            return Err("a call is being captured; update after the call".into());
+        }
+        let Some(update) = updater_for(&app, &server)?.check().await.map_err(|e| e.to_string())? else {
+            return Err("no update available".into());
+        };
+        update.download_and_install(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
+        app.restart();
+    }
+
     pub fn run() {
         tauri::Builder::default()
             .plugin(tauri_plugin_notification::init())
+            .plugin(tauri_plugin_updater::Builder::new().build())
             .manage(Arc::new(AppState::default()))
             .setup(|app| {
                 let handle = app.handle().clone();
@@ -180,11 +229,38 @@ mod app {
                 });
                 let state = app.state::<Arc<AppState>>();
                 *state.watcher.lock().unwrap() = Some(watcher);
+
+                // Support: `DialTip.exe --update-from http://192.168.0.15:8000` updates without
+                // signing in (an app stuck on an old version). Result in %TEMP%\dialtip-update.log.
+                let args: Vec<String> = std::env::args().collect();
+                if let Some(server) = args.iter().position(|a| a == "--update-from").and_then(|i| args.get(i + 1)).cloned() {
+                    let handle = app.handle().clone();
+                    tauri::async_runtime::spawn(async move {
+                        let log = std::env::temp_dir().join("dialtip-update.log");
+                        let note = |m: String| { let _ = std::fs::write(&log, m); };
+                        let current = handle.package_info().version.to_string();
+                        match updater_for(&handle, &server) {
+                            Err(e) => note(format!("{current}: {e}")),
+                            Ok(u) => match u.check().await {
+                                Err(e) => note(format!("{current}: check failed: {e}")),
+                                Ok(None) => note(format!("{current}: up to date")),
+                                Ok(Some(up)) => {
+                                    note(format!("{current}: installing {}", up.version));
+                                    match up.download_and_install(|_, _| {}, || {}).await {
+                                        Ok(()) => handle.restart(),
+                                        Err(e) => note(format!("{current}: install of {} failed: {e}", up.version)),
+                                    }
+                                }
+                            },
+                        }
+                    });
+                }
                 Ok(())
             })
             .invoke_handler(tauri::generate_handler![
                 defaults, audio_targets, phone_status, start_capture, stop_capture,
-                call_watch_state, open_tel, focus_window, local_ips
+                call_watch_state, open_tel, focus_window, local_ips,
+                app_version, update_check, update_install
             ])
             .run(tauri::generate_context!())
             .expect("error while running tauri application");

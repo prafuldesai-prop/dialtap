@@ -22,6 +22,12 @@ class Settings:
     deepgram_api_key: str = field(default_factory=lambda: os.getenv("DEEPGRAM_API_KEY", ""))
     deepgram_model: str = field(default_factory=lambda: os.getenv("DEEPGRAM_MODEL", "nova-3"))
     deepgram_language: str = field(default_factory=lambda: os.getenv("DEEPGRAM_LANGUAGE", "multi"))
+    # silence (ms) before Deepgram treats a pause as the end of a sentence
+    deepgram_endpointing_ms: int = field(default_factory=lambda: int(os.getenv("DEEPGRAM_ENDPOINTING_MS", "500")))
+    # words to get right on every call (company, products), comma separated; the rep's and the
+    # lead's names are added per call
+    deepgram_keyterms: list[str] = field(default_factory=lambda: [
+        t.strip() for t in os.getenv("DEEPGRAM_KEYTERMS", "Propelius,Propelius Technologies,DialTip").split(",") if t.strip()])
     sarvam_api_key: str = field(default_factory=lambda: os.getenv("SARVAM_API_KEY", ""))
     anthropic_api_key: str = field(default_factory=lambda: os.getenv("ANTHROPIC_API_KEY", ""))
     claude_model: str = field(default_factory=lambda: os.getenv("CLAUDE_MODEL", "claude-opus-5-5"))

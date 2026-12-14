@@ -13,6 +13,7 @@ import {
 } from "./lib/api";
 import { findServer, loadIdentity, probe, saveIdentity, type Health } from "./lib/discover";
 import { ServerDialog } from "./components/ServerDialog";
+import { useUpdates } from "./lib/useUpdates";
 import { notify } from "./lib/notify";
 import { Setup, type Settings } from "./components/Setup";
 import { LiveCall } from "./components/LiveCall";
@@ -92,6 +93,7 @@ export default function App() {
   const [server, setServerState] = useState(getServer());
   const [serverDialog, setServerDialog] = useState<{ lost: boolean } | null>(null);
   const [searching, setSearching] = useState(false);
+  const updates = useUpdates(session ? server : null, phase !== "idle");
   const lastSearch = useRef(0);
 
   const phaseRef = useRef(phase);
@@ -407,6 +409,20 @@ export default function App() {
           callLabel={signal.active ? signal.label : null}
           onServer={() => setServerDialog({ lost: false })}
         />
+        {phase === "idle" && updates.state.kind !== "none" && (
+          <div className={`update-banner ${updates.state.kind}`} role="status">
+            {updates.state.kind === "ready" && <>
+              <span>DialTip {updates.state.info.version} is ready.</span>
+              <button className="primary" onClick={() => updates.state.kind === "ready" && updates.install(updates.state.info)}>Restart to update</button>
+              <button className="ghost" onClick={updates.dismiss}>Later</button>
+            </>}
+            {updates.state.kind === "installing" && <span>Updating DialTip to {updates.state.info.version}… it will reopen in a few seconds.</span>}
+            {updates.state.kind === "failed" && <>
+              <span>Update to {updates.state.info.version} failed: {updates.state.error}</span>
+              <button className="ghost" onClick={updates.dismiss}>Close</button>
+            </>}
+          </div>
+        )}
         {searching && <div className="search-banner" role="status">The DialTip server is not answering. Searching the office network for it…</div>}
         {inCall && meta ? (
           <LiveCall

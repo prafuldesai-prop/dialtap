@@ -1,6 +1,6 @@
 [package]
 name = "dialtip-desktop"
-version = "0.1.0"
+version = "0.2.2"
 description = "Dialtip audio capture test rig"
 edition = "2021"
 default-run = "dialtip-desktop"
@@ -23,6 +23,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 tokio = { version = "1", features = ["rt", "macros", "sync", "time"] }
 tokio-tungstenite = "0.26"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+tauri-plugin-updater = "2"
 
 [target.'cfg(windows)'.dependencies]
 windows-core = "0.61"

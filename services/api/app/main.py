@@ -12,7 +12,10 @@ import json
 import logging
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from urllib.parse import quote
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import auth as auth_mod
@@ -60,6 +63,56 @@ def _server_id() -> str:
 
 
 SERVER_ID = _server_id()
+
+
+# ---- desktop app updates ---------------------------------------------------------------------
+# scripts/release.ps1 puts the signed installer and release.json in data/updates/. The rep app
+# asks /updates/latest.json on the server it is signed in to (Tauri updater format); the
+# installer link is built from the address the app used, so it works when the office IP changes.
+
+UPDATES_DIR = settings.db_path.parent / "updates"
+
+
+def _release() -> dict[str, Any] | None:
+    try:
+        rel = json.loads((UPDATES_DIR / "release.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not rel.get("file") or not (UPDATES_DIR / rel["file"]).is_file():
+        return None
+    return rel
+
+
+@app.get("/updates/latest.json")
+def updates_latest(request: Request) -> Any:
+    rel = _release()
+    if rel is None or not rel.get("signature"):
+        return Response(status_code=204)  # nothing published: the updater reads this as "no update"
+    base = str(request.base_url).rstrip("/")
+    return {
+        "version": rel["version"],
+        "notes": rel.get("notes") or "",
+        "pub_date": rel.get("pub_date"),
+        "platforms": {"windows-x86_64": {"signature": rel["signature"],
+                                         "url": f"{base}/updates/files/{quote(rel['file'])}"}},
+    }
+
+
+@app.get("/updates/files/{name}")
+def updates_file(name: str) -> Any:
+    path = (UPDATES_DIR / name).resolve()
+    if path.parent != UPDATES_DIR.resolve() or not path.is_file() or not name.endswith(".exe"):
+        raise HTTPException(404, "not found")
+    return FileResponse(path, media_type="application/octet-stream", filename=name)
+
+
+@app.get("/download")
+def download_app() -> Any:
+    """First install on a rep laptop: http://<office-pc>:8000/download"""
+    rel = _release()
+    if rel is None:
+        raise HTTPException(404, "No DialTip app published yet. Run scripts\release.ps1 on the office PC.")
+    return RedirectResponse(f"/updates/files/{quote(rel['file'])}")
 
 
 @app.get("/health")

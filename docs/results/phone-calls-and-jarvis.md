@@ -89,3 +89,11 @@ Why process loopback is silent for WhatsApp is still unknown. Its call stream ma
 - [ ] Route 1 with Phone Link closed: does Windows open the SCO link for a SIM call (row 9), and for a WhatsApp call (rows 7/8)?
 - [ ] Real Claude reads: needs `ANTHROPIC_API_KEY`. Then check the read quality on the English and Hinglish scripts.
 - [ ] Real Deepgram transcription: needs `DEEPGRAM_API_KEY`.
+
+## 2026-12-09: transcript quality on real Phone Link calls (rep laptop MANISHSINGH, iPhone, mSBC 16 kHz)
+| Check | Result |
+|---|---|
+| Phone Link SIM calls on a rep laptop, both sides captured | ✅ 8 min call, rep 352 s / customer 160 s of speech |
+| Lines split mid-sentence (Deepgram sends a final piece every ~3-4 s; each piece became a line) | ❌ → fixed: pieces are joined until the speaker pauses (speech_final / UtteranceEnd 1 s, endpointing 500 ms, cut at a sentence end after 20 s). Same 60 s of rep audio: 11 lines → 4 |
+| Names and company misheard ("Kronal", "Propellus") | ❌ → fixed with Deepgram keyterms: company terms (`DEEPGRAM_KEYTERMS`) + the rep's and the lead's names per call. Now "Kunal", "Propelius" |
+| Customer side accuracy | ⚠️ weaker than the rep's (phone line + Bluetooth), a few wrong words per minute. Re-transcribing the whole recording after the call was tried and was **not** better, so not used |

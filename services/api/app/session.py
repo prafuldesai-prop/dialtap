@@ -182,8 +182,9 @@ class StreamState:
 
 class RunSession:
     def __init__(self, run_id: str, db: Database, hub: Hub, language: str | None,
-                 rec_dir: Path | None = None):
+                 rec_dir: Path | None = None, keyterms: list[str] | None = None):
         self.run_id = run_id
+        self.keyterms = keyterms or []
         self.recorder: Recorder | None = None
         if rec_dir is not None:
             try:
@@ -221,7 +222,7 @@ class RunSession:
 
         st.frame_ts = []
         try:
-            st.stt = make_stream(on_result, on_error, self.language)
+            st.stt = make_stream(on_result, on_error, self.language, self.keyterms)
             await st.stt.start()
             st.stt_error = None
         except Exception as e:  # noqa: BLE001 — keep capturing levels even if STT fails
@@ -452,12 +453,29 @@ class SessionManager:
         run = self.db.get_run(run_id) or {}
         self.hub.run_owner[run_id] = run.get("rep_id")
         rec_dir = settings.recordings_dir / run_id if settings.server_recording else None
-        session = RunSession(run_id, self.db, self.hub, language, rec_dir)
+        session = RunSession(run_id, self.db, self.hub, language, rec_dir, self._keyterms(run))
         self.active[run_id] = session
         await session.open()
         await self.hub.broadcast({"type": "run_started", "run": self.db.get_run(run_id),
                                   "resumed": bool(existing)})
         return session
+
+    def _keyterms(self, run: dict[str, Any]) -> list[str]:
+        """Company terms + this call's rep and customer names, so Deepgram spells them right."""
+        terms = list(settings.deepgram_keyterms)
+        try:
+            if run.get("rep_id"):
+                r = self.db.one("select name from users where id=?", (run["rep_id"],))
+                if r and r["name"]:
+                    terms += [r["name"], *r["name"].split()[:1]]
+            if run.get("lead_id"):
+                r = self.db.one("select name, company from leads where id=?", (run["lead_id"],))
+                for v in (r or {}).values():
+                    if v:
+                        terms += [v, *v.split()[:1]]
+        except Exception:  # noqa: BLE001 — names are a nice-to-have
+            log.exception("keyterms lookup failed")
+        return terms
 
     async def end(self, session: RunSession, status: str) -> dict[str, Any] | None:
         self.active.pop(session.run_id, None)

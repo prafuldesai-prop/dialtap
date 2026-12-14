@@ -42,10 +42,12 @@ ErrorCb = Callable[[str], Awaitable[None]]
 class SttStream:
     name = "base"
 
-    def __init__(self, on_result: ResultCb, on_error: ErrorCb, language: str | None = None):
+    def __init__(self, on_result: ResultCb, on_error: ErrorCb, language: str | None = None,
+                 keyterms: list[str] | None = None):
         self.on_result = on_result
         self.on_error = on_error
         self.language = language
+        self.keyterms = keyterms or []
 
     async def start(self) -> None: ...
     async def send(self, pcm: bytes) -> None: ...
@@ -58,8 +60,14 @@ class DeepgramStream(SttStream):
     name = "deepgram"
     URL = "wss://api.deepgram.com/v1/listen"
 
-    def __init__(self, on_result: ResultCb, on_error: ErrorCb, language: str | None = None):
-        super().__init__(on_result, on_error, language or settings.deepgram_language)
+    # A sentence is sent as one final line: Deepgram's finished pieces are joined until the
+    # speaker pauses (speech_final / UtteranceEnd). Very long turns are cut at a sentence end.
+    MAX_LINE_S = 20.0
+
+    def __init__(self, on_result: ResultCb, on_error: ErrorCb, language: str | None = None,
+                 keyterms: list[str] | None = None):
+        super().__init__(on_result, on_error, language or settings.deepgram_language, keyterms)
+        self._pending: list[SttResult] = []
         self.ws: ClientConnection | None = None
         self._reader: asyncio.Task | None = None
         self._keepalive: asyncio.Task | None = None
@@ -69,17 +77,25 @@ class DeepgramStream(SttStream):
     async def start(self) -> None:
         if not settings.deepgram_api_key:
             raise RuntimeError("DEEPGRAM_API_KEY is not set (put it in the repo-root .env)")
-        params = {
-            "model": settings.deepgram_model,
-            "language": self.language,
-            "encoding": "linear16",
-            "sample_rate": SAMPLE_RATE,
-            "channels": 1,
-            "interim_results": "true",
-            "punctuate": "true",
-            "smart_format": "true",
-            "endpointing": 300,
-        }
+        params: list[tuple[str, str | int]] = [
+            ("model", settings.deepgram_model),
+            ("language", self.language or "multi"),
+            ("encoding", "linear16"),
+            ("sample_rate", SAMPLE_RATE),
+            ("channels", 1),
+            ("interim_results", "true"),
+            ("punctuate", "true"),
+            ("smart_format", "true"),
+            ("endpointing", settings.deepgram_endpointing_ms),
+            ("utterance_end_ms", 1000),
+        ]
+        # names and terms the model should prefer (company, rep, customer)
+        seen: set[str] = set()
+        for t in self.keyterms:
+            t = " ".join(t.split())[:60]
+            if t and t.lower() not in seen and len(seen) < 50:
+                seen.add(t.lower())
+                params.append(("keyterm", t))
         self.ws = await connect(
             f"{self.URL}?{urlencode(params)}",
             additional_headers={"Authorization": f"Token {settings.deepgram_api_key}"},
@@ -122,19 +138,28 @@ class DeepgramStream(SttStream):
                 if mtype == "Results":
                     alt = (msg.get("channel", {}).get("alternatives") or [{}])[0]
                     text = (alt.get("transcript") or "").strip()
-                    if not text:
-                        continue
                     words = alt.get("words") or []
                     start = float(msg.get("start", 0.0))
                     dur = float(msg.get("duration", 0.0))
-                    await self.on_result(SttResult(
+                    piece = SttResult(
                         text=text,
                         is_final=bool(msg.get("is_final")),
                         start_s=start,
                         end_s=start + dur,
                         word_start_s=float(words[0]["start"]) if words else None,
                         word_end_s=float(words[-1]["end"]) if words else None,
-                    ))
+                    )
+                    if piece.is_final:
+                        if text:
+                            self._pending.append(piece)
+                        if msg.get("speech_final") or self._too_long():
+                            await self._flush()
+                        elif text:
+                            await self.on_result(self._joined(None))
+                    elif text:
+                        await self.on_result(self._joined(piece))
+                elif mtype == "UtteranceEnd":
+                    await self._flush()
                 elif mtype == "Error" or "err_code" in msg:
                     await self.on_error(f"deepgram error: {msg}")
         except ConnectionClosed as e:
@@ -143,6 +168,33 @@ class DeepgramStream(SttStream):
         except Exception as e:  # noqa: BLE001 — surface anything to the dashboard
             log.exception("deepgram reader crashed")
             await self.on_error(f"deepgram reader crashed: {e!r}")
+
+    def _too_long(self) -> bool:
+        if not self._pending:
+            return False
+        first, last = self._pending[0], self._pending[-1]
+        return (last.end_s - first.start_s) >= self.MAX_LINE_S and last.text.rstrip().endswith((".", "?", "!"))
+
+    def _joined(self, interim: SttResult | None) -> SttResult:
+        """Pending finished pieces (+ the current interim) as one line."""
+        parts = self._pending + ([interim] if interim else [])
+        first, last = parts[0], parts[-1]
+        return SttResult(
+            text=" ".join(p.text for p in parts if p.text),
+            is_final=False,
+            start_s=first.start_s,
+            end_s=last.end_s,
+            word_start_s=next((p.word_start_s for p in parts if p.word_start_s is not None), None),
+            word_end_s=next((p.word_end_s for p in reversed(parts) if p.word_end_s is not None), None),
+        )
+
+    async def _flush(self) -> None:
+        if not self._pending:
+            return
+        line = self._joined(None)
+        line.is_final = True
+        self._pending = []
+        await self.on_result(line)
 
     async def close(self) -> None:
         self._closing = True
@@ -155,6 +207,8 @@ class DeepgramStream(SttStream):
             if self._reader:
                 with contextlib.suppress(asyncio.TimeoutError, asyncio.CancelledError):
                     await asyncio.wait_for(self._reader, timeout=5)
+            with contextlib.suppress(Exception):
+                await self._flush()
             with contextlib.suppress(Exception):
                 await self.ws.close()
         if self._reader and not self._reader.done():
@@ -199,10 +253,11 @@ class MockStream(SttStream):
             self._voiced = 0
 
 
-def make_stream(on_result: ResultCb, on_error: ErrorCb, language: str | None = None) -> SttStream:
+def make_stream(on_result: ResultCb, on_error: ErrorCb, language: str | None = None,
+                keyterms: list[str] | None = None) -> SttStream:
     provider = settings.stt_provider
     if provider == "deepgram":
-        return DeepgramStream(on_result, on_error, language)
+        return DeepgramStream(on_result, on_error, language, keyterms)
     if provider == "mock":
         return MockStream(on_result, on_error, language)
     if provider == "sarvam":

@@ -484,3 +484,12 @@ input[type="datetime-local"], .fu-edit input, .queue-search select {
 .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .srv-input { flex: 1; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2); }
 .field .row input { flex: 1; min-width: 0; }
+
+/* app update */
+.update-banner {
+  position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 45;
+  display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 10px;
+  background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); font-size: 14px;
+}
+.update-banner.failed { color: var(--neg, #b42318); }
+.update-banner button { padding: 6px 12px; }
