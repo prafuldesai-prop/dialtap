@@ -139,7 +139,7 @@ export async function api<T>(path: string, opts: { method?: string; body?: unkno
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     });
   } catch {
-    throw new ApiError(0, "Cannot reach DialTap. Check this laptop's internet connection.");
+    throw new ApiError(0, "Cannot reach the DialTap portal. Check this laptop's internet connection.");
   }
   if (r.status === 401) onUnauthorized?.();
   if (!r.ok) {

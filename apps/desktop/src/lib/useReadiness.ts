@@ -3,7 +3,7 @@
  * At start, opens Phone Link once if it is not running, and notifies the rep once if not ready.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { inTauri, invoke } from "./bridge";
+import { inTauri, invoke, SIM } from "./bridge";
 import { notify } from "./notify";
 
 export interface ReadyCheck { id: string; ok: boolean; label: string; fix: string | null; action: "bluetooth_settings" | "open_phone_link" | null }
@@ -19,7 +19,7 @@ export function useReadiness(active: boolean, busy: boolean) {
   busyRef.current = busy;
 
   const refresh = useCallback(async () => {
-    if (!inTauri || busyRef.current) return;
+    if ((!inTauri && !SIM) || busyRef.current) return;
     try {
       const r = await invoke<Readiness>("call_readiness");
       setState(r);
@@ -31,7 +31,7 @@ export function useReadiness(active: boolean, busy: boolean) {
       if (!r.ready && !warned.current) {
         warned.current = true;
         const first = r.checks.find((c) => !c.ok);
-        notify("Not ready for calls", first ? `${first.label}: ${first.fix ?? ""}` : "Open DialTap to see what to fix.");
+        notify("Not ready for calls", first ? `${first.label}: ${first.fix ?? ""}` : "Open Vani to see what to fix.");
       }
     } catch {
       /* keep the last state */
@@ -39,7 +39,7 @@ export function useReadiness(active: boolean, busy: boolean) {
   }, []);
 
   useEffect(() => {
-    if (!active || !inTauri) return;
+    if (!active || (!inTauri && !SIM)) return;
     void refresh();
     const t = setInterval(refresh, EVERY_MS);
     return () => clearInterval(t);

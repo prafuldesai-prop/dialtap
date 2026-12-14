@@ -1,15 +1,15 @@
 import { useState } from "react";
-import { SignIn, Waveform, WarningCircle } from "@phosphor-icons/react";
+import { ChatCircleText, PhoneCall, SignIn, Sparkle, WarningCircle, Waveform } from "@phosphor-icons/react";
 import { api, type Session, type User } from "../lib/api";
-import { PORTAL, supabase } from "../lib/cloud";
-import { useAppVersion } from "../lib/useAppVersion";
+import { supabase } from "../lib/cloud";
+import { portalHost } from "../lib/portal";
+import { Brand } from "./Header";
 
 export function Login({ onSignedIn }: { onSignedIn: (s: Session) => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const version = useAppVersion();
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -33,30 +33,36 @@ export function Login({ onSignedIn }: { onSignedIn: (s: Session) => void }) {
 
   return (
     <main className="login">
-      <form className="login-card" onSubmit={submit}>
-        <div className="brand login-brand">
-          <Waveform size={22} weight="bold" />
-          <span>DialTap</span>
-          {version && <span className="app-version">v{version}</span>}
-        </div>
-        <h1>Sign in</h1>
-        <p className="muted">Use the same email and password as the DialTap portal.</p>
-        <label className="field">
-          <span>Email</span>
-          <input autoFocus type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" />
-        </label>
-        <label className="field">
-          <span>Password</span>
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
-        </label>
-        {error && <p className="error" role="alert"><WarningCircle size={16} /> {error}</p>}
-        <button className="primary block" disabled={busy || !email || !password}>
-          <SignIn size={18} /> {busy ? "Signing in" : "Sign in"}
-        </button>
-        <small className="muted login-foot">
-          Forgot your password? Ask your admin to reset it in the DialTap portal ({PORTAL.replace(/^https?:\/\//, "")}).
-        </small>
-      </form>
+      <section className="login-form">
+        <form onSubmit={submit} noValidate>
+          <Brand />
+          <h1>Sign in to Vani</h1>
+          <p className="sub">Use your DialTap portal email and password.</p>
+          <label className="field">
+            <span>Email</span>
+            <input autoFocus type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" />
+          </label>
+          <label className="field">
+            <span>Password</span>
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+          </label>
+          {error && <p className="error" role="alert"><WarningCircle size={16} /> {error}</p>}
+          <button className="btn primary lg" disabled={busy || !email || !password}>
+            <SignIn size={18} /> {busy ? "Signing in" : "Sign in"}
+          </button>
+          <p className="login-foot">Forgot your password? Your admin can reset it in the portal at {portalHost}.</p>
+        </form>
+      </section>
+      <aside className="login-side" aria-hidden>
+        <Waveform className="wave-bg" size={420} weight="thin" />
+        <h2>Your co-pilot for every sales call.</h2>
+        <p>Vani notices when a call starts, writes down both sides and tells you what the customer needs next.</p>
+        <ul className="login-steps">
+          <li><span><PhoneCall size={16} /></span> Take the call on your phone or WhatsApp Desktop</li>
+          <li><span><ChatCircleText size={16} /></span> Follow a live transcript of you and the customer</li>
+          <li><span><Sparkle size={16} /></span> Get the next line, objections and buying signals as they happen</li>
+        </ul>
+      </aside>
     </main>
   );
 }

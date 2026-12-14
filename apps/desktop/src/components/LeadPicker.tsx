@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { MagnifyingGlass, Plus, UserCircle } from "@phosphor-icons/react";
+import { MagnifyingGlass, Plus } from "@phosphor-icons/react";
 import { api, ApiError, type Lead } from "../lib/api";
 
 interface Props {
@@ -53,12 +53,12 @@ export function LeadPicker({ value, onChange, suggestions = [] }: Props) {
   if (value) {
     return (
       <div className="picked">
-        <UserCircle size={22} />
+        <span className="avatar" aria-hidden>{value.name.split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("")}</span>
         <div className="truncate">
           <strong>{value.name}</strong>
-          <span className="muted small"> {[value.company, value.phone].filter(Boolean).join(" · ")}</span>
+          <div className="small muted truncate">{[value.company, value.phone].filter(Boolean).join(", ") || "No company or phone"}</div>
         </div>
-        <button className="ghost small-btn" onClick={() => onChange(null)}>Change</button>
+        <button className="btn ghost sm" onClick={() => onChange(null)}>Change</button>
       </div>
     );
   }
@@ -77,24 +77,24 @@ export function LeadPicker({ value, onChange, suggestions = [] }: Props) {
               <li key={l.id}>
                 <button onClick={() => onChange(l)}>
                   <strong>{l.name}</strong>
-                  <span className="muted small truncate">{[l.company, l.phone].filter(Boolean).join(" · ")}</span>
+                  <span className="muted small truncate">{[l.company, l.phone].filter(Boolean).join(", ")}</span>
                 </button>
               </li>
             ))}
-            {q.trim() && results.length === 0 && <li className="muted small pad">No lead matches "{q}".</li>}
+            {q.trim() && results.length === 0 && <li className="empty-row">No lead matches "{q}".</li>}
           </ul>
-          <button className="ghost" onClick={() => { setAdding(true); setPhone(/\d{5,}/.test(q) ? q : ""); setName(/\d{5,}/.test(q) ? "" : q); }}>
-            <Plus size={15} /> New lead (unknown caller)
+          <button className="btn ghost sm" style={{ justifySelf: "start" }} onClick={() => { setAdding(true); setPhone(/\d{5,}/.test(q) ? q : ""); setName(/\d{5,}/.test(q) ? "" : q); }}>
+            <Plus size={14} /> New lead (unknown caller)
           </button>
         </>
       ) : (
         <div className="add-lead">
           <label className="field"><span>Name</span><input autoFocus value={name} onChange={(e) => setName(e.target.value)} /></label>
           <label className="field"><span>Phone</span><input value={phone} onChange={(e) => setPhone(e.target.value)} /></label>
-          {error && <p className="error small">{error}</p>}
+          {error && <p className="error">{error}</p>}
           <div className="row">
-            <button className="primary" disabled={!name.trim() && !phone.trim()} onClick={add}>Add lead</button>
-            <button className="ghost" onClick={() => setAdding(false)}>Back</button>
+            <button className="btn primary sm" disabled={!name.trim() && !phone.trim()} onClick={add}>Add lead</button>
+            <button className="btn ghost sm" onClick={() => setAdding(false)}>Back</button>
           </div>
         </div>
       )}

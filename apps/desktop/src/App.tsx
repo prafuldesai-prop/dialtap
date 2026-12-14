@@ -1,27 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { ArrowSquareOut, CheckCircle } from "@phosphor-icons/react";
 import { inTauri, invoke, onCapture, onEvent } from "./lib/bridge";
 import { useLiveCall, type CallRecord } from "./lib/useLiveCall";
 import { supabase } from "./lib/cloud";
-import {
-  CALL_KINDS,
-  type AudioTarget, type CallKind, type CallSignal, type CaptureInfo, type Defaults, type PhoneStatus,
-} from "./lib/types";
-import {
-  api, API_BASE, fmtWhen, setUnauthorizedHandler,
-  type Day, type Followup, type Lead, type Meta, type Session, type User,
-} from "./lib/api";
+import { CALL_KINDS, type AudioTarget, type CallSignal, type CaptureInfo, type Defaults, type PhoneStatus } from "./lib/types";
+import { api, API_BASE, fmtWhen, setUnauthorizedHandler, type Day, type Followup, type Lead, type Meta, type Session, type User } from "./lib/api";
 import { useUpdates } from "./lib/useUpdates";
 import { useReadiness } from "./lib/useReadiness";
+import { useTheme } from "./lib/useTheme";
 import { notify } from "./lib/notify";
-import { Setup, type Settings } from "./components/Setup";
+import { openPortal } from "./lib/portal";
+import { CaptureSettings, captureSummary, type Settings } from "./components/CaptureSettings";
+import { Header, type HeaderState } from "./components/Header";
 import { LiveCall } from "./components/LiveCall";
-import { TopBar } from "./components/TopBar";
 import { Login } from "./components/Login";
-import { Home } from "./components/Home";
-import { CallPrompt } from "./components/CallPrompt";
+import { Waiting } from "./components/Waiting";
 import { WrapUp, type SavedCall } from "./components/WrapUp";
 
+// Storage keys keep their old names so 0.3.0 installs keep their sign-in and settings.
 const LS_KEY = "dialtip.jarvis.settings.v2";
 const LS_NOTIFIED = "dialtip.notified";
 const LS_USER = "dialtap.user";
@@ -32,14 +29,8 @@ const loadUser = (): Session | null => {
 };
 
 const DEFAULT_SETTINGS: Settings = {
-  outDir: "",
-  language: "multi",
-  output: "headset",
-  callKind: "phone_sim",
-  phoneCaptureId: null,
-  phoneRenderId: null,
-  bridge: false,
-  targetPid: null,
+  outDir: "", language: "multi", output: "headset", callKind: "phone_sim",
+  phoneCaptureId: null, phoneRenderId: null, bridge: false, targetPid: null,
 };
 
 const NO_SIGNAL: CallSignal = { active: false, source: null, label: null, pid: null, phone_capture_id: null, since_ms: null };
@@ -55,43 +46,36 @@ const fuToLead = (f: Followup): Lead => ({
 });
 
 export default function App() {
+  const [theme, setTheme] = useTheme();
   const [session, setSession] = useState<Session | null>(loadUser);
   const [meta, setMeta] = useState<Meta | null>(null);
-  const [view, setView] = useState<"home" | "setup">("home");
   const [settings, setSettings] = useState<Settings>(() => {
-    try {
-      return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(LS_KEY) ?? "{}") };
-    } catch {
-      return DEFAULT_SETTINGS;
-    }
+    try { return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(LS_KEY) ?? "{}") }; } catch { return DEFAULT_SETTINGS; }
   });
+  const [showSettings, setShowSettings] = useState(false);
   const [defaults, setDefaults] = useState<Defaults | null>(null);
   const [targets, setTargets] = useState<AudioTarget[]>([]);
   const [phone, setPhone] = useState<PhoneStatus | null>(null);
   const [scanning, setScanning] = useState(false);
-
   const [day, setDay] = useState<Day | null>(null);
-  const [dayError, setDayError] = useState<string | null>(null);
-  const [refreshKey, setRefreshKey] = useState(0);
-  const [selected, setSelected] = useState<number | null>(null);
 
   const [phase, setPhase] = useState<Phase>("idle");
   const [record, setRecord] = useState<CallRecord | null>(null);
   const [info, setInfo] = useState<CaptureInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [sttOff, setSttOff] = useState<{ reason: string } | null>(null);
   const [levels, setLevels] = useState({ rep: -120, cust: -120 });
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [endReason, setEndReason] = useState<string | null>(null);
   const [callLead, setCallLead] = useState<Lead | null>(null);
+  const [callSource, setCallSource] = useState<string | null>(null);
 
   const [signal, setSignal] = useState<CallSignal>(NO_SIGNAL);
   const [dismissed, setDismissed] = useState<number | null>(null);
-  const [dialled, setDialled] = useState<{ lead: Lead; at: number } | null>(null);
   const [fromSignal, setFromSignal] = useState(false);
   const [autoStopLeft, setAutoStopLeft] = useState<number | null>(null);
   const [keepListening, setKeepListening] = useState(false);
-  const [manualLog, setManualLog] = useState<{ lead: Lead | null } | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ text: string; callId?: number } | null>(null);
 
   const updates = useUpdates(session ? API_BASE : null, phase !== "idle");
   const ready = useReadiness(!!session, phase !== "idle");
@@ -104,7 +88,6 @@ export default function App() {
     localStorage.removeItem(LS_USER);
     setSession(null);
     setDay(null);
-    setSelected(null);
   }, []);
 
   useEffect(() => { setUnauthorizedHandler(() => { localStorage.removeItem(LS_USER); setSession(null); }); }, []);
@@ -123,21 +106,17 @@ export default function App() {
     try { localStorage.setItem(LS_KEY, JSON.stringify(settings)); } catch { /* storage unavailable */ }
   }, [settings]);
 
-  // ---- data from the server ----------------------------------------------------------------
-  const refreshDay = useCallback(() => {
-    api<Day>("/me/day").then((d) => { setDay(d); setDayError(null); }).catch((e) => setDayError(e.message));
-  }, []);
-  const changed = useCallback(() => { setRefreshKey((k) => k + 1); refreshDay(); }, [refreshDay]);
-
+  // ---- data from the portal: outcome labels, and today's follow-ups (lead suggestions, reminders) ----
+  const refreshDay = useCallback(() => { api<Day>("/me/day").then(setDay).catch(() => {}); }, []);
   useEffect(() => {
     if (!session) return;
-    api<Meta>("/meta").then(setMeta).catch((e) => setDayError(e.message));
+    api<Meta>("/meta").then(setMeta).catch((e) => setError(e.message));
     refreshDay();
     const t = setInterval(refreshDay, 60_000);
     return () => clearInterval(t);
   }, [session, refreshDay]);
 
-  // Heartbeat: tells the admin this rep has DialTap open (and whether it is recording).
+  // Heartbeat: tells the admin this rep has the app open (and whether it is recording).
   useEffect(() => {
     if (!session) return;
     const beat = () => api("/me/heartbeat", { body: { capturing: phaseRef.current === "live" } }).catch(() => {});
@@ -156,12 +135,8 @@ export default function App() {
     const soon = Date.now() / 1000 + 600;
     const due = [...day.overdue, ...day.due_today].filter((f) => f.due_at <= soon && !seen.ids.includes(f.id));
     if (due.length === 0) return;
-    if (due.length === 1) {
-      const f = due[0];
-      notify(`Follow up: ${f.lead_name}`, `${fmtWhen(f.due_at)}${f.note ? ` · ${f.note}` : ""}`);
-    } else {
-      notify(`${due.length} follow-ups due`, due.slice(0, 3).map((f) => f.lead_name).join(", ") + (due.length > 3 ? "…" : ""));
-    }
+    if (due.length === 1) notify(`Follow up: ${due[0].lead_name}`, `${fmtWhen(due[0].due_at)}${due[0].note ? `. ${due[0].note}` : ""}`);
+    else notify(`${due.length} follow-ups due`, due.slice(0, 3).map((f) => f.lead_name).join(", ") + (due.length > 3 ? " and more" : ""));
     seen.ids.push(...due.map((f) => f.id));
     localStorage.setItem(LS_NOTIFIED, JSON.stringify(seen));
   }, [day]);
@@ -170,10 +145,7 @@ export default function App() {
   const scan = useCallback(async () => {
     setScanning(true);
     try {
-      const [t, p] = await Promise.all([
-        invoke<AudioTarget[]>("audio_targets"),
-        invoke<PhoneStatus>("phone_status"),
-      ]);
+      const [t, p] = await Promise.all([invoke<AudioTarget[]>("audio_targets"), invoke<PhoneStatus>("phone_status")]);
       setTargets(t);
       setPhone(p);
       setSettings((s) => {
@@ -181,8 +153,7 @@ export default function App() {
         const phonesOut = p.endpoints.filter((e) => e.handsfree && e.flow === "render");
         const capture = phonesIn.some((e) => e.id === s.phoneCaptureId) ? s.phoneCaptureId : phonesIn[0]?.id ?? null;
         const render = phonesOut.some((e) => e.id === s.phoneRenderId) ? s.phoneRenderId : phonesOut[0]?.id ?? null;
-        const pidOk = t.some((x) => x.pid === s.targetPid);
-        return { ...s, phoneCaptureId: capture, phoneRenderId: render, targetPid: pidOk ? s.targetPid : null };
+        return { ...s, phoneCaptureId: capture, phoneRenderId: render, targetPid: t.some((x) => x.pid === s.targetPid) ? s.targetPid : null };
       });
       return p;
     } catch (e) {
@@ -218,7 +189,7 @@ export default function App() {
 
   useEffect(() => onEvent<CallSignal>("call_watch", (s) => {
     setSignal(s);
-    if (s.active && phaseRef.current === "idle") notify("Call detected", `${s.label ?? "A call"}: open DialTap to start Vani.`);
+    if (s.active && phaseRef.current === "idle") notify("Call detected", `${s.label ?? "A call"} is on. Open Vani to start.`);
   }), []);
 
   const live = useLiveCall(phase === "live" || phase === "ended", callLead?.id ?? null);
@@ -235,13 +206,12 @@ export default function App() {
 
   // Long call: refresh the Deepgram key so a dropped stream can reconnect.
   useEffect(() => {
-    if (phase !== "live") return;
+    if (phase !== "live" || sttOff) return;
     const t = setInterval(() => {
       api<{ token: string }>("/stt-token", { body: {} }).then((r) => invoke("set_stt_token", { token: r.token })).catch(() => {});
     }, STT_REFRESH_MS);
     return () => clearInterval(t);
-  }, [phase]);
-
+  }, [phase, sttOff]);
 
   // ---- start / stop ------------------------------------------------------------------------
   const startCapture = async (lead: Lead | null, sig: CallSignal | null) => {
@@ -251,6 +221,7 @@ export default function App() {
     setRecord(null);
     setEndReason(null);
     setKeepListening(false);
+    setSttOff(null);
     let callType: number;
     let targetPid: number | null = null;
     let targetName = "system";
@@ -266,20 +237,15 @@ export default function App() {
         id = p?.endpoints.find((e) => e.handsfree && e.flow === "capture" && e.active)?.id
           ?? p?.endpoints.find((e) => e.handsfree && e.flow === "capture")?.id ?? settings.phoneCaptureId;
       }
-      if (id) {
-        phoneCaptureId = id;
-        targetName = "Bluetooth phone";
-      } else if (sig.pid) {
-        targetPid = sig.pid;
-        targetName = "Phone Link";
-      }
+      if (id) { phoneCaptureId = id; targetName = "Bluetooth phone"; }
+      else if (sig.pid) { targetPid = sig.pid; targetName = "Phone Link"; }
       callType = 5;
     } else if (sig?.active && sig.pid) {
       targetPid = sig.pid;
       targetName = sig.label ?? "call app";
       callType = SOURCE_CALL_TYPE[sig.source ?? "app"] ?? 1;
     } else {
-      // Started by hand: use the audio setup page's choice.
+      // Started by hand: use the capture settings.
       const kind = CALL_KINDS.find((k) => k.kind === settings.callKind)!;
       const isPhone = settings.callKind === "phone_sim" || settings.callKind === "phone_whatsapp";
       const target = targets.find((t) => t.pid === settings.targetPid);
@@ -296,9 +262,9 @@ export default function App() {
     try {
       sttToken = (await api<{ token: string }>("/stt-token", { body: {} })).token;
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setSttOff({ reason: e instanceof Error ? e.message : String(e) });
     }
-    const keyterms = [lead?.name, lead?.company, lead?.project_name, session.user.name, "DialTap"].filter((x): x is string => !!x);
+    const keyterms = [lead?.name, lead?.company, lead?.project_name, session.user.name, "DialTap", "Vani"].filter((x): x is string => !!x);
 
     try {
       const res = await invoke<CaptureInfo>("start_capture", {
@@ -313,11 +279,10 @@ export default function App() {
       });
       setInfo(res);
       setCallLead(lead);
+      setCallSource(sig?.active ? sig.label : null);
       setFromSignal(Boolean(sig?.active) && !bridge);
-      if (lead) setSelected(lead.id);
       setStartedAt(Date.now());
       setPhase("live");
-      if (sttToken) setError(null);
     } catch (e) {
       setError(String(e));
       setPhase("idle");
@@ -347,160 +312,121 @@ export default function App() {
   const finishCall = (r: SavedCall | null) => {
     setPhase("idle");
     setError(null);
+    setSttOff(null);
     setRecord(null);
     setInfo(null);
     setCallLead(null);
+    setCallSource(null);
     setStartedAt(null);
+    if (signal.active) setDismissed(signal.since_ms);
     if (r) {
-      setSelected(r.call.lead_id);
-      setToast(r.followup ? `Saved. Follow-up ${fmtWhen(r.followup.due_at)}.` : "Saved.");
-      setTimeout(() => setToast(null), 5000);
+      setToast({ text: r.followup ? `Saved to the portal. Follow-up ${fmtWhen(r.followup.due_at)}.` : "Saved to the portal.", callId: r.call.id });
+      setTimeout(() => setToast(null), 7000);
     }
-    changed();
+    refreshDay();
   };
 
   // ---- derived -----------------------------------------------------------------------------
   const suggestions = useMemo(() => {
     const out: Lead[] = [];
     const add = (l: Lead) => { if (!out.some((x) => x.id === l.id)) out.push(l); };
-    if (dialled && Date.now() - dialled.at < 5 * 60_000) add(dialled.lead);
     day?.overdue.forEach((f) => add(fuToLead(f)));
     day?.due_today.forEach((f) => add(fuToLead(f)));
     return out.slice(0, 6);
-  }, [dialled, day]);
-  const likely = dialled && Date.now() - dialled.at < 5 * 60_000 ? dialled.lead : null;
-  const showPrompt = Boolean(session && meta && signal.active && phase === "idle" && dismissed !== signal.since_ms && !manualLog);
+  }, [day]);
+  const detected = session && signal.active && phase !== "live" && phase !== "ended" && dismissed !== signal.since_ms ? signal : null;
+  const r = ready.readiness;
 
   // ---- render ------------------------------------------------------------------------------
   if (!session) {
     return (
       <MotionConfig reducedMotion="user">
-        <div className="shell no-bar"><Login onSignedIn={(s) => { localStorage.setItem(LS_USER, JSON.stringify(s.user)); setSession(s); }} /></div>
+        <Login onSignedIn={(s) => { localStorage.setItem(LS_USER, JSON.stringify(s.user)); setSession(s); }} />
       </MotionConfig>
     );
   }
 
   const inCall = phase === "live" || phase === "ended";
+  const headerState: HeaderState =
+    inCall ? { kind: "in_call" }
+      : detected ? { kind: "detected", label: detected.label }
+      : r && !r.ready ? { kind: "not_ready", problems: r.checks.filter((c) => !c.ok).length }
+      : r ? { kind: "ready", phone: r.phone }
+      : { kind: "checking" };
 
   return (
     <MotionConfig reducedMotion="user">
       <div className="shell">
-        <TopBar
-          phase={phase}
-          startedAt={startedAt}
-          apiConnected={phase === "live" ? feed.connected : true}
-          jarvis={feed.stats?.jarvis ?? null}
-          userName={session.user.name}
-          view={view}
-          onView={setView}
-          onSignOut={signOut}
-          callLabel={signal.active ? signal.label : null}
-        />
-        {phase === "idle" && updates.state.kind !== "none" && (
-          <div className={`update-banner ${updates.state.kind}`} role="status">
-            {updates.state.kind === "ready" && <>
-              <span>DialTap {updates.state.info.version} is ready.</span>
-              <button className="primary" onClick={() => updates.state.kind === "ready" && updates.install(updates.state.info)}>Restart to update</button>
-              <button className="ghost" onClick={updates.dismiss}>Later</button>
-            </>}
-            {updates.state.kind === "installing" && <span>Updating DialTap to {updates.state.info.version}… it will reopen in a few seconds.</span>}
-            {updates.state.kind === "failed" && <>
-              <span>Update to {updates.state.info.version} failed: {updates.state.error}</span>
-              <button className="ghost" onClick={updates.dismiss}>Close</button>
-            </>}
-          </div>
-        )}
-        {inCall && meta ? (
-          <LiveCall
-            feed={feed}
-            levels={levels}
-            info={info}
-            ended={phase === "ended"}
-            endReason={endReason}
-            reconnects={(feed.stats?.streams.A.gaps ?? 0) + (feed.stats?.streams.B.gaps ?? 0)}
-            notice={phase === "live" ? error ?? feed.sttError : null}
-            onStop={stop}
-            onNewCall={() => finishCall(null)}
-            title={callLead ? <><strong>{callLead.name}</strong>{callLead.company && <span className="muted"> · {callLead.company}</span>}</> : <span className="muted">Lead not picked yet: choose it in the wrap-up</span>}
-            autoStop={autoStopLeft != null ? { left: autoStopLeft, onCancel: () => setKeepListening(true) } : null}
-            side={phase === "ended" ? (
-              <WrapUp
-                meta={meta}
-                mode="dialtip"
-                record={record}
-                lead={callLead}
-                suggestions={suggestions}
-                onSaved={finishCall}
-                onCancel={() => finishCall(null)}
-                cancelLabel="Not a sales call: don't log"
-              />
-            ) : undefined}
-          />
-        ) : view === "setup" ? (
-          <Setup
-            settings={settings}
-            setSettings={setSettings}
-            defaults={defaults}
-            targets={targets}
-            phone={phone}
-            scanning={scanning}
-            onScan={scan}
-            onStart={() => startCapture(null, null)}
-            starting={phase === "starting"}
-            error={error}
-          />
-        ) : meta ? (
-          <Home
-            meta={meta}
-            day={day}
-            dayError={dayError ?? (error && phase === "idle" ? error : null)}
-            refreshKey={refreshKey}
-            capturing={phase !== "idle"}
-            selected={selected}
-            onSelect={setSelected}
-            onDialled={(l) => setDialled({ lead: l, at: Date.now() })}
-            onStartJarvis={(l) => startCapture(l, signal.active ? signal : null)}
-            onLogManual={(l) => setManualLog({ lead: l })}
-            onChanged={changed}
-            readiness={ready.readiness}
-            onFix={ready.fix}
-            onRefreshReady={ready.refresh}
-          />
-        ) : (
-          <main className="home-loading"><p className="muted">{dayError ?? "Loading"}</p></main>
-        )}
-
-        {showPrompt && (
-          <CallPrompt
-            signal={signal}
-            likely={likely}
-            suggestions={suggestions}
-            starting={phase !== "idle"}
-            error={error}
-            onStart={(l) => startCapture(l, signal)}
-            onDismiss={() => setDismissed(signal.since_ms)}
-          />
-        )}
-
-        {manualLog && meta && (
-          <div className="modal-scrim" role="presentation">
-            <div className="modal wide" role="dialog" aria-modal="true">
-              <WrapUp
-                meta={meta}
-                mode="manual"
-                lead={manualLog.lead}
-                suggestions={suggestions}
-                onSaved={(r) => { setManualLog(null); finishCall(r); }}
-                onCancel={() => setManualLog(null)}
-              />
+        <Header state={headerState} userName={session.user.name} theme={theme} onTheme={setTheme} onSignOut={inCall ? null : signOut} />
+        <div className="sheet">
+          {phase === "idle" && updates.state.kind !== "none" && (
+            <div className={`update-bar ${updates.state.kind}`} role="status">
+              {updates.state.kind === "ready" && <>
+                <span>Vani {updates.state.info.version} is ready to install.</span>
+                <button className="btn primary sm" onClick={() => updates.state.kind === "ready" && updates.install(updates.state.info)}>Restart to update</button>
+                <button className="btn ghost sm" onClick={updates.dismiss}>Later</button>
+              </>}
+              {updates.state.kind === "installing" && <span>Updating Vani to {updates.state.info.version}. It reopens in a few seconds.</span>}
+              {updates.state.kind === "failed" && <>
+                <span>The update to {updates.state.info.version} failed: {updates.state.error}</span>
+                <button className="btn ghost sm" onClick={updates.dismiss}>Close</button>
+              </>}
             </div>
-          </div>
-        )}
+          )}
+
+          {inCall ? (
+            <LiveCall
+              feed={feed}
+              levels={levels}
+              info={info}
+              lead={callLead}
+              source={callSource}
+              startedAt={startedAt}
+              ended={phase === "ended"}
+              endReason={endReason}
+              sttOff={sttOff}
+              notice={phase === "live" ? error ?? feed.sttError : null}
+              onStop={stop}
+              autoStop={autoStopLeft != null ? { left: autoStopLeft, onCancel: () => setKeepListening(true) } : null}
+              wrapUp={phase === "ended" && meta ? (
+                <WrapUp meta={meta} record={record} lead={callLead} suggestions={suggestions} onSaved={finishCall} onCancel={() => finishCall(null)} />
+              ) : undefined}
+            />
+          ) : (
+            <Waiting
+              readiness={r}
+              onFix={ready.fix}
+              onRefreshReady={ready.refresh}
+              detected={detected}
+              likely={null}
+              suggestions={suggestions}
+              starting={phase === "starting"}
+              error={error}
+              onStart={(l) => startCapture(l, signal.active ? signal : null)}
+              onDismiss={() => setDismissed(signal.since_ms)}
+              onManualStart={() => startCapture(null, null)}
+              onOpenSettings={() => { setShowSettings(true); void scan(); }}
+              captureSummary={captureSummary(settings, phone, targets)}
+              stats={day?.stats ?? null}
+            />
+          )}
+        </div>
+
+        <AnimatePresence>
+          {showSettings && !inCall && (
+            <CaptureSettings
+              settings={settings} setSettings={setSettings} defaults={defaults} targets={targets} phone={phone}
+              scanning={scanning} onScan={scan} onClose={() => setShowSettings(false)}
+            />
+          )}
+        </AnimatePresence>
 
         <AnimatePresence>
           {toast && (
             <motion.div className="toast" role="status" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-              {toast}
+              <CheckCircle size={17} weight="fill" />
+              <span>{toast.text}</span>
+              {toast.callId && <button className="link" onClick={() => openPortal(`/calls/${toast.callId}`)}>Open call <ArrowSquareOut size={13} /></button>}
             </motion.div>
           )}
         </AnimatePresence>
@@ -508,5 +434,3 @@ export default function App() {
     </MotionConfig>
   );
 }
-
-export type { CallKind };

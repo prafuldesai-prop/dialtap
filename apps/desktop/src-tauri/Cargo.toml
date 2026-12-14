@@ -1,7 +1,7 @@
 [package]
 name = "dialtip-desktop"
-version = "0.3.0"
-description = "DialTap desktop app: live call capture and Vani"
+version = "0.4.0"
+description = "Vani by DialTap: live call capture and insights"
 edition = "2021"
 default-run = "dialtip-desktop"
 

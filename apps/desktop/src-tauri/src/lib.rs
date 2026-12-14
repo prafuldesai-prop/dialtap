@@ -51,6 +51,20 @@ mod app {
             .map_err(|e| format!("could not open the dialer: {e}"))
     }
 
+    /// Open a web page (the portal) in the default browser. Only http(s) addresses.
+    #[tauri::command]
+    fn open_url(url: String) -> Result<(), String> {
+        let ok = url.starts_with("https://") || url.starts_with("http://localhost") || url.starts_with("http://127.0.0.1");
+        if !ok || url.chars().any(|c| c.is_whitespace() || c == '"') {
+            return Err("not a web address".into());
+        }
+        std::process::Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", &url])
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("could not open the browser: {e}"))
+    }
+
     /// "Ready for calls": Bluetooth, phone paired + connected, call audio, Phone Link, no earbuds.
     #[tauri::command]
     async fn call_readiness() -> Result<crate::readiness::Readiness, String> {
@@ -114,7 +128,7 @@ mod app {
         app.path()
             .document_dir()
             .unwrap_or_else(|_| std::env::temp_dir())
-            .join("DialTap")
+            .join("Vani")
             .join("recordings")
     }
 
@@ -297,7 +311,7 @@ mod app {
             })
             .invoke_handler(tauri::generate_handler![
                 defaults, audio_targets, phone_status, start_capture, stop_capture, set_stt_token,
-                call_watch_state, open_tel, focus_window, local_ips,
+                call_watch_state, open_tel, open_url, focus_window, local_ips,
                 app_version, update_check, update_install, call_readiness, open_fix
             ])
             .run(tauri::generate_context!())
