@@ -19,7 +19,13 @@ if (!url) {
 
 const dir = join(here, "..", "..", "..", "supabase", "migrations");
 const files = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
-const client = new pg.Client({ connectionString: url, ssl: { rejectUnauthorized: false } });
+// Split by hand: Supabase passwords often contain # / + & which break URL parsing.
+function parseDbUrl(u) {
+  const m = u.match(/^postgres(?:ql)?:\/\/([^:]+):(.*)@([^@:\/]+)(?::(\d+))?\/([^?]+)/);
+  if (!m) throw new Error("SUPABASE_DB_URL is not in the form postgresql://user:password@host:port/db");
+  return { user: m[1], password: m[2], host: m[3], port: Number(m[4] ?? 5432), database: m[5] };
+}
+const client = new pg.Client({ ...parseDbUrl(url), ssl: { rejectUnauthorized: false } });
 await client.connect();
 await client.query("create table if not exists public._migrations (name text primary key, applied_at timestamptz default now())");
 await client.query("alter table public._migrations enable row level security");
