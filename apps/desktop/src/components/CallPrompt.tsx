@@ -16,7 +16,7 @@ interface Props {
   onDismiss: () => void;
 }
 
-/** Shown when DialTip detects a call on this laptop: start Jarvis for it? */
+/** Shown when DialTap detects a call on this laptop: start Vani for it? */
 export function CallPrompt({ signal, likely, suggestions, starting, error, onStart, onDismiss }: Props) {
   const [lead, setLead] = useState<Lead | null>(likely);
   useEffect(() => setLead((l) => l ?? likely), [likely]);
@@ -39,7 +39,7 @@ export function CallPrompt({ signal, likely, suggestions, starting, error, onSta
           <span className="cp-ring"><PhoneIncoming size={22} weight="fill" /></span>
           <div>
             <h2 id="cp-title">Call detected</h2>
-            <p className="muted">{signal.label ?? "A call"} is on. Start Jarvis to record, transcribe and read the customer live.</p>
+            <p className="muted">{signal.label ?? "A call"} is on. Start Vani to record, transcribe and read the customer live.</p>
           </div>
         </div>
         <div className="cp-lead">
@@ -50,7 +50,7 @@ export function CallPrompt({ signal, likely, suggestions, starting, error, onSta
         {error && <p className="error small">{error}</p>}
         <div className="cp-actions">
           <button className="primary big" autoFocus disabled={starting} onClick={() => onStart(lead)}>
-            <Waveform size={18} weight="bold" /> {starting ? "Starting" : "Start Jarvis"}
+            <Waveform size={18} weight="bold" /> {starting ? "Starting" : "Start Vani"}
           </button>
           <button className="ghost" onClick={onDismiss}>Not a sales call</button>
         </div>

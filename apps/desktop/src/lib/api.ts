@@ -1,10 +1,8 @@
-/** Client for the DialTip server (the PC on the office network that runs the API). */
+/** Client for the DialTap portal API (/api/desktop). Sign-in is Supabase; see cloud.ts. */
+import { accessToken, PORTAL } from "./cloud";
 
-const LS_SERVER = "dialtip.server";
-const LS_SESSION = "dialtip.session";
-
-export interface User { id: number; name: string; username: string; role: "admin" | "rep"; active: number }
-export interface Session { token: string; user: User }
+export interface User { id: string; name: string; username: string; role: "admin" | "rep"; active: number }
+export interface Session { user: User }
 
 export type Interest = "hot" | "warm" | "cold";
 
@@ -18,7 +16,9 @@ export interface Lead {
   source: string | null;
   notes: string | null;
   extra: Record<string, string>;
-  owner_id: number | null;
+  owner_id: string | null;
+  project_id?: string | null;
+  project_name?: string | null;
   owner_name?: string | null;
   status: string;
   temperature: Interest | null;
@@ -35,7 +35,7 @@ export interface Lead {
 export interface Call {
   id: number;
   lead_id: number;
-  rep_id: number;
+  rep_id: string;
   rep_name?: string;
   run_id: string | null;
   mode: "dialtip" | "manual";
@@ -57,7 +57,7 @@ export interface Call {
 export interface Followup {
   id: number;
   lead_id: number;
-  rep_id: number;
+  rep_id: string;
   due_at: number;
   note: string | null;
   source: "rep" | "flag" | "ai" | "retry" | "admin";
@@ -113,30 +113,7 @@ export interface Draft {
   lead?: Lead | null;
 }
 
-export const getServer = () => localStorage.getItem(LS_SERVER) ?? "";
-export const setServer = (s: string) => localStorage.setItem(LS_SERVER, s);
-
-/** "192.168.1.20" / "192.168.1.20:8000" / "http://…" → "http://192.168.1.20:8000" */
-export function normalizeServer(input: string): string {
-  let s = input.trim().replace(/\/+$/, "");
-  if (!s) return "";
-  if (!/^https?:\/\//i.test(s)) s = `http://${s}`;
-  const u = new URL(s);
-  if (!u.port && u.protocol === "http:") u.port = "8000";
-  return u.origin;
-}
-
-export const ingestUrl = (server: string) => `${server.replace(/^http/i, "ws")}/ws/ingest`;
-
-export function loadSession(): Session | null {
-  try {
-    return JSON.parse(localStorage.getItem(LS_SESSION) ?? "null");
-  } catch {
-    return null;
-  }
-}
-export const saveSession = (s: Session | null) =>
-  s ? localStorage.setItem(LS_SESSION, JSON.stringify(s)) : localStorage.removeItem(LS_SESSION);
+export const API_BASE = `${PORTAL}/api/desktop`;
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -144,28 +121,27 @@ export class ApiError extends Error {
 
 let onUnauthorized: (() => void) | null = null;
 export const setUnauthorizedHandler = (f: () => void) => { onUnauthorized = f; };
-let onUnreachable: (() => void) | null = null;
-/** Called when the server does not answer at all (its address may have changed). */
-export const setUnreachableHandler = (f: () => void) => { onUnreachable = f; };
 
-export async function api<T>(path: string, opts: { method?: string; body?: unknown; server?: string; token?: string | null } = {}): Promise<T> {
-  const server = opts.server ?? getServer();
-  const token = opts.token === undefined ? loadSession()?.token : opts.token;
+export async function api<T>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
+  const token = await accessToken();
+  if (!token) {
+    onUnauthorized?.();
+    throw new ApiError(401, "Sign in again.");
+  }
   let r: Response;
   try {
-    r = await fetch(`${server}${path}`, {
+    r = await fetch(`${API_BASE}${path}`, {
       method: opts.method ?? (opts.body !== undefined ? "POST" : "GET"),
       headers: {
         ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}),
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        Authorization: `Bearer ${token}`,
       },
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     });
   } catch {
-    if (opts.server === undefined) onUnreachable?.();
-    throw new ApiError(0, `Cannot reach the DialTip server at ${server || "(not set)"}`);
+    throw new ApiError(0, "Cannot reach DialTap. Check this laptop's internet connection.");
   }
-  if (r.status === 401 && token) onUnauthorized?.();
+  if (r.status === 401) onUnauthorized?.();
   if (!r.ok) {
     let msg = r.statusText;
     try {
@@ -174,6 +150,7 @@ export async function api<T>(path: string, opts: { method?: string; body?: unkno
     } catch { /* not JSON */ }
     throw new ApiError(r.status, msg);
   }
+  if (r.status === 204) return null as T;
   return r.json();
 }
 

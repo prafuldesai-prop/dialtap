@@ -31,7 +31,7 @@ export function useReadiness(active: boolean, busy: boolean) {
       if (!r.ready && !warned.current) {
         warned.current = true;
         const first = r.checks.find((c) => !c.ok);
-        notify("Not ready for calls", first ? `${first.label}: ${first.fix ?? ""}` : "Open DialTip to see what to fix.");
+        notify("Not ready for calls", first ? `${first.label}: ${first.fix ?? ""}` : "Open DialTap to see what to fix.");
       }
     } catch {
       /* keep the last state */

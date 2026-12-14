@@ -6,7 +6,6 @@ import {
 import { CALL_KINDS, type AudioTarget, type CallKind, type Defaults, type PhoneStatus } from "../lib/types";
 
 export interface Settings {
-  apiUrl: string;
   outDir: string;
   language: string;
   output: "headset" | "speakers";
@@ -28,7 +27,6 @@ interface Props {
   onStart: () => void;
   starting: boolean;
   error: string | null;
-  apiConnected: boolean;
 }
 
 const KIND_ICON: Record<CallKind, ReactElement> = {
@@ -60,7 +58,7 @@ export function Setup(p: Props) {
     <main className="setup">
       <section className="setup-main">
         <h1>Audio setup</h1>
-        <p className="lede">DialTip detects calls by itself and asks to start Jarvis. Use this page to check your phone link and mic, or to start listening by hand.</p>
+        <p className="lede">DialTap detects calls by itself and asks to start Vani. Use this page to check your phone link and mic, or to start listening by hand.</p>
 
         <div className="kinds" role="radiogroup" aria-label="Call type">
           {CALL_KINDS.map((k) => (
@@ -190,7 +188,6 @@ export function Setup(p: Props) {
           <button className="primary" onClick={p.onStart} disabled={!ready || p.starting}>
             <Play size={18} weight="fill" /> {p.starting ? "Starting" : "Start listening"}
           </button>
-          {!p.apiConnected && <span className="muted">The API is offline. Start it before the call.</span>}
         </div>
       </section>
 
@@ -225,10 +222,6 @@ export function Setup(p: Props) {
 
         <details className="advanced">
           <summary>Advanced</summary>
-          <label className="field">
-            <span>Server</span>
-            <input value={s.apiUrl} readOnly />
-          </label>
           <label className="field">
             <span>Recordings folder</span>
             <input value={s.outDir} onChange={(e) => set("outDir", e.target.value)} />

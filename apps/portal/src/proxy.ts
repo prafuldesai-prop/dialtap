@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 
-const PUBLIC = ["/login", "/setup"];
+const PUBLIC = ["/login", "/setup", "/api/desktop/"];
 
 /** Keeps the Supabase session fresh and sends signed-out visitors to /login. */
 export async function proxy(request: NextRequest) {

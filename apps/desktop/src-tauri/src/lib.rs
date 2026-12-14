@@ -6,6 +6,8 @@ pub mod readiness;
 #[cfg(windows)]
 pub mod capture;
 #[cfg(windows)]
+pub mod stt;
+#[cfg(windows)]
 pub mod telemetry;
 
 #[cfg(windows)]
@@ -25,6 +27,8 @@ mod app {
     pub struct AppState {
         capture: Mutex<Option<CaptureHandle>>,
         watcher: Mutex<Option<Watcher>>,
+        /// Short-lived Deepgram key for the current call (refreshed by the UI).
+        stt_token: crate::stt::SharedToken,
     }
 
     /// Current call-detector state (the UI also gets every change as a `call_watch` event).
@@ -104,14 +108,13 @@ mod app {
         mic: Option<String>,
         mic_error: Option<String>,
         out_dir: String,
-        api_url: String,
     }
 
     fn default_out_dir(app: &AppHandle) -> PathBuf {
         app.path()
             .document_dir()
             .unwrap_or_else(|_| std::env::temp_dir())
-            .join("Dialtip")
+            .join("DialTap")
             .join("recordings")
     }
 
@@ -126,7 +129,6 @@ mod app {
             mic: mic.as_ref().ok().cloned(),
             mic_error: mic.err(),
             out_dir: default_out_dir(&app).display().to_string(),
-            api_url: "ws://127.0.0.1:8000/ws/ingest".into(),
         }
     }
 
@@ -159,21 +161,29 @@ mod app {
     }
 
     #[tauri::command]
-    async fn start_capture(app: AppHandle, state: State<'_, Arc<AppState>>, config: CaptureConfig) -> Result<CaptureInfo, String> {
+    async fn start_capture(app: AppHandle, state: State<'_, Arc<AppState>>, config: CaptureConfig, stt_token: Option<String>) -> Result<CaptureInfo, String> {
         if state.capture.lock().unwrap().is_some() {
             return Err("already capturing".into());
         }
+        *state.stt_token.lock().unwrap() = stt_token;
+        let token = state.stt_token.clone();
         let emitter = app.clone();
         let events: capture::EventSink = Arc::new(move |ev: CaptureEvent| {
             let _ = emitter.emit("capture", ev);
         });
-        let handle = tauri::async_runtime::spawn_blocking(move || capture::start(config, events))
+        let handle = tauri::async_runtime::spawn_blocking(move || capture::start(config, token, events))
             .await
             .map_err(|e| e.to_string())?
             .map_err(|e| format!("{e:#}"))?;
         let info = handle.info.clone();
         *state.capture.lock().unwrap() = Some(handle);
         Ok(info)
+    }
+
+    /// A fresh Deepgram key during a long call (used if a stream has to reconnect).
+    #[tauri::command]
+    fn set_stt_token(state: State<'_, Arc<AppState>>, token: String) {
+        *state.stt_token.lock().unwrap() = Some(token);
     }
 
     #[tauri::command]
@@ -185,9 +195,9 @@ mod app {
         Ok(())
     }
 
-    // ---- updates from the office server ----------------------------------------------------
-    // The server address changes with the office Wi-Fi, so the endpoint is passed in by the UI
-    // (the server it is signed in to). Updates are signed; the public key is in tauri.conf.json.
+    // ---- updates from the DialTap portal ---------------------------------------------------
+    // The UI passes the portal address and the signed-in user's token (the manifest is for
+    // signed-in users only). Updates are signed; the public key is in tauri.conf.json.
 
     #[derive(Serialize)]
     struct UpdateInfo {
@@ -196,13 +206,22 @@ mod app {
         notes: Option<String>,
     }
 
-    fn updater_for(app: &AppHandle, server: &str) -> Result<tauri_plugin_updater::Updater, String> {
+    fn updater_for(app: &AppHandle, server: &str, token: Option<&str>) -> Result<tauri_plugin_updater::Updater, String> {
         use tauri_plugin_updater::UpdaterExt;
-        let url = format!("{}/updates/latest.json", server.trim_end_matches('/'));
+        let base = server.trim_end_matches('/');
+        let url = if base.contains("/api/desktop") {
+            format!("{base}/updates/latest.json?current={}", app.package_info().version)
+        } else {
+            format!("{base}/updates/latest.json")
+        };
         let url = tauri::Url::parse(&url).map_err(|e| format!("bad server address: {e}"))?;
-        app.updater_builder()
+        let mut b = app.updater_builder()
             .endpoints(vec![url])
-            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
+        if let Some(t) = token {
+            b = b.header("Authorization", format!("Bearer {t}")).map_err(|e| e.to_string())?;
+        }
+        b
             .timeout(std::time::Duration::from_secs(20))
             .build()
             .map_err(|e| e.to_string())
@@ -215,18 +234,18 @@ mod app {
 
     /// Is a newer version published on the office server?
     #[tauri::command]
-    async fn update_check(app: AppHandle, server: String) -> Result<Option<UpdateInfo>, String> {
-        let update = updater_for(&app, &server)?.check().await.map_err(|e| e.to_string())?;
+    async fn update_check(app: AppHandle, server: String, token: Option<String>) -> Result<Option<UpdateInfo>, String> {
+        let update = updater_for(&app, &server, token.as_deref())?.check().await.map_err(|e| e.to_string())?;
         Ok(update.map(|u| UpdateInfo { current: u.current_version.clone(), version: u.version.clone(), notes: u.body.clone() }))
     }
 
     /// Download, verify and install the update, then restart. Refused during a capture.
     #[tauri::command]
-    async fn update_install(app: AppHandle, state: State<'_, Arc<AppState>>, server: String) -> Result<(), String> {
+    async fn update_install(app: AppHandle, state: State<'_, Arc<AppState>>, server: String, token: Option<String>) -> Result<(), String> {
         if state.capture.lock().unwrap().is_some() {
             return Err("a call is being captured; update after the call".into());
         }
-        let Some(update) = updater_for(&app, &server)?.check().await.map_err(|e| e.to_string())? else {
+        let Some(update) = updater_for(&app, &server, token.as_deref())?.check().await.map_err(|e| e.to_string())? else {
             return Err("no update available".into());
         };
         update.download_and_install(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
@@ -258,7 +277,7 @@ mod app {
                         let log = std::env::temp_dir().join("dialtip-update.log");
                         let note = |m: String| { let _ = std::fs::write(&log, m); };
                         let current = handle.package_info().version.to_string();
-                        match updater_for(&handle, &server) {
+                        match updater_for(&handle, &server, None) {
                             Err(e) => note(format!("{current}: {e}")),
                             Ok(u) => match u.check().await {
                                 Err(e) => note(format!("{current}: check failed: {e}")),
@@ -277,7 +296,7 @@ mod app {
                 Ok(())
             })
             .invoke_handler(tauri::generate_handler![
-                defaults, audio_targets, phone_status, start_capture, stop_capture,
+                defaults, audio_targets, phone_status, start_capture, stop_capture, set_stt_token,
                 call_watch_state, open_tel, focus_window, local_ips,
                 app_version, update_check, update_install, call_readiness, open_fix
             ])

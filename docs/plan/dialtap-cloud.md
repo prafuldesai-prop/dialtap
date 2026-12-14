@@ -33,6 +33,14 @@ Supabase + Vercel. Windows desktop app stays (it is the only way to capture both
 6. **Storage management**: usage bar, 95% alert, Google Drive move, ZIP download.
 7. **Cut-over**: reps install the cloud build, office PC server switched off.
 
+## Phase 5 status (2026-12-14)
+- Desktop app 0.3.0 signs in with the portal account and talks only to the portal (`/api/desktop/*`); no office server.
+- Call audio goes from the Rust core straight to Deepgram with a 1-hour key from the portal (refreshed every 30 min).
+- Lines, voice measures and Vani reads are built in the app; transcript, Vani insights and the recording are saved with the call.
+- Recording: one stereo Opus file (left rep, right customer), about 32 kbps, uploaded to the private `recordings` bucket. WAVs stay on the laptop.
+- Updates come from signed releases on the portal's Download page. The office build keeps updating from the office server until cut-over.
+- Not yet tested on a real call: needs the Deepgram and Anthropic keys added in Settings, API keys.
+
 ## Needed from Praful (accounts; Claude can't create them)
 1. A Supabase project (Mumbai region): project URL, anon key, service-role key placed in `apps/web/.env.local` (typed by you).
 2. Vercel: import the GitHub repo once in the Vercel dashboard (or install the Vercel CLI and sign in here).

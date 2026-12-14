@@ -1,12 +1,11 @@
-//! Capture session: two WASAPI sources → 20 ms framing → WAV files + WebSocket to the API.
+//! Capture session: two WASAPI sources → 20 ms framing → WAV backup files + Deepgram + the UI.
 //!
 //! Threads:
 //!   source A (mic)   ─┐
-//!                     ├─ std mpsc ─→ pipeline (frame, WAV, levels) ─→ tokio mpsc ─→ ws (own runtime)
+//!                     ├─ std mpsc ─→ pipeline (frame, WAV, levels) ─→ tokio mpsc ─→ stt (own runtime)
 //!   source B (app)   ─┘
-//! Stop: set the flag → sources exit → pipeline drains → ws sends {"type":"stop"} → done.
+//! Stop: set the flag → sources exit → pipeline drains → Deepgram flushes its last lines → done.
 
-use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -15,36 +14,33 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context, Result};
-use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use tokio::sync::mpsc as tmpsc;
-use tokio_tungstenite::{connect_async, tungstenite::Message};
 
-use crate::audio::now_ms;
 use crate::audio::targets;
+use crate::stt::{self, SharedToken, SttParams, SttPiece};
 use crate::audio::wasapi::{self, Chunk, SourceKind};
 
 /// Digital silence (16 kHz samples) from per-app capture before we check whether the app is
 /// actually playing elsewhere: 3 s.
 const SILENCE_CHECK_SAMPLES: usize = 48_000;
-use crate::telemetry::{battery, CpuMeter};
 
 pub const FRAME_SAMPLES: usize = 320; // 20 ms @ 16 kHz
-const MAX_BUFFERED_FRAMES: usize = 2 * 50 * 120; // 2 min of both streams while the API is unreachable
 
 #[derive(Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct CaptureConfig {
-    /// ws://host:8000/ws/ingest
-    pub api_url: String,
     /// Process to capture as the customer. None = whole-system loopback.
     pub target_pid: Option<u32>,
     pub target_name: Option<String>,
     pub call_type: Option<u32>,
     /// Base folder; a timestamped sub-folder is created per run.
     pub out_dir: PathBuf,
+    /// Deepgram language ("multi" = English + Hindi and more).
     pub language: Option<String>,
+    /// Names Deepgram should prefer: the lead, the company, the rep, the project.
+    #[serde(default)]
+    pub keyterms: Vec<String>,
     /// "headset" | "speakers"
     pub audio_output: Option<String>,
     /// Phone call over Bluetooth: the phone's "Hands-Free AG Audio" capture endpoint ID.
@@ -65,21 +61,16 @@ pub struct CaptureConfig {
     /// Where the rep hears the customer in Route 1 (default: default communications output).
     #[serde(default)]
     pub headset_render_id: Option<String>,
-    /// Signed-in rep's API token: the run is stored under this rep.
-    #[serde(default)]
-    pub auth_token: Option<String>,
-    /// The lead this call is with, when the rep picked one.
-    #[serde(default)]
-    pub lead_id: Option<i64>,
 }
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CaptureEvent {
     Levels { rep_db: f32, customer_db: f32 },
-    Started { run_id: String },
-    Connection { connected: bool, reconnects: u32 },
-    Stats { frames_sent: u64, buffered: usize, dropped: u64, cpu_pct: f64 },
+    /// 100 ms of one stream's audio (16 kHz mono PCM16, base64) for the call recording.
+    Audio { stream: String, ts_ms: u64, pcm: String },
+    /// A Deepgram result or status for one stream.
+    Stt { stream: String, piece: SttPiece },
     Log { level: String, message: String },
     Stopped { reason: String },
 }
@@ -111,7 +102,7 @@ pub struct CaptureHandle {
 }
 
 impl CaptureHandle {
-    /// Stop capturing and wait (up to ~20 s) for the API to acknowledge.
+    /// Stop capturing and wait (up to ~10 s) for Deepgram to send its last lines.
     pub fn stop(self) {
         self.stop.store(true, Ordering::Relaxed);
         for t in self.threads {
@@ -220,7 +211,7 @@ fn spawn_source(
     (handle, ready_rx)
 }
 
-pub fn start(cfg: CaptureConfig, events: EventSink) -> Result<CaptureHandle> {
+pub fn start(cfg: CaptureConfig, token: SharedToken, events: EventSink) -> Result<CaptureHandle> {
     // This thread queries endpoints (codec) below; it may be a fresh worker thread without COM.
     let _ = wasapi::com_init();
     let run_dir = cfg.out_dir.join(chrono::Local::now().format("%Y%m%d-%H%M%S").to_string());
@@ -321,31 +312,6 @@ pub fn start(cfg: CaptureConfig, events: EventSink) -> Result<CaptureHandle> {
         bridge: bridge_desc,
         phone_link_running,
     };
-    let route = match capture_mode {
-        "process_loopback" => "per_app",
-        "bluetooth_handsfree" if bridging => "route1_bt",
-        "bluetooth_handsfree" => "phone_link_bt",
-        _ => "system_loopback",
-    };
-
-    let meta = json!({
-        "call_type": cfg.call_type,
-        "route": route,
-        "phone_device": cfg.phone_capture_id.as_ref().map(|_| cust.0.trim_start_matches("endpoint: ").to_string()),
-        "codec": codec,
-        "phone_link_on": phone_link_running,
-        "target_app": cfg.target_name,
-        "target_pid": cfg.target_pid,
-        "capture_mode": capture_mode,
-        "mic_device": info.mic,
-        "laptop": std::env::var("COMPUTERNAME").ok(),
-        "wav_rep": info.wav_rep,
-        "wav_customer": info.wav_customer,
-        "audio_output": cfg.audio_output,
-        "token": cfg.auth_token,
-        "lead_id": cfg.lead_id,
-    });
-
     let (frame_tx, frame_rx) = tmpsc::unbounded_channel::<Vec<u8>>();
 
     // ---- pipeline thread ---------------------------------------------------------
@@ -357,13 +323,12 @@ pub fn start(cfg: CaptureConfig, events: EventSink) -> Result<CaptureHandle> {
         }
     })?;
 
-    // ---- websocket thread ---------------------------------------------------------
+    // ---- speech-to-text thread -----------------------------------------------------
     let ev = events.clone();
-    let url = cfg.api_url.clone();
-    let language = cfg.language.clone();
-    let ws = std::thread::Builder::new().name("ws".into()).spawn(move || {
+    let params = SttParams { language: cfg.language.clone().unwrap_or_default(), keyterms: cfg.keyterms.clone() };
+    let ws = std::thread::Builder::new().name("stt".into()).spawn(move || {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("tokio runtime");
-        let reason = rt.block_on(ws_loop(url, language, meta, frame_rx, ev.clone()));
+        let reason = rt.block_on(stt::run(params, token, frame_rx, ev.clone()));
         ev(CaptureEvent::Stopped { reason });
     })?;
 
@@ -460,157 +425,4 @@ fn run_pipeline(
     w_cust.finalize()?;
     log(events, "info", format!("saved {} and {}", wav_rep.display(), wav_customer.display()));
     Ok(())
-}
-
-// ---- websocket client with reconnect -------------------------------------------------------
-
-struct Outbox {
-    q: VecDeque<Vec<u8>>,
-    dropped: u64,
-}
-
-impl Outbox {
-    fn push(&mut self, f: Vec<u8>) {
-        if self.q.len() >= MAX_BUFFERED_FRAMES {
-            self.q.pop_front();
-            self.dropped += 1;
-        }
-        self.q.push_back(f);
-    }
-}
-
-async fn ws_loop(
-    url: String,
-    language: Option<String>,
-    meta: serde_json::Value,
-    mut rx: tmpsc::UnboundedReceiver<Vec<u8>>,
-    events: EventSink,
-) -> String {
-    let mut out = Outbox { q: VecDeque::new(), dropped: 0 };
-    let mut run_id: Option<String> = None;
-    let mut input_done = false;
-    let mut reconnects: u32 = 0;
-    let mut sent: u64 = 0;
-    let mut cpu = CpuMeter::new();
-    let mut last_cpu = 0.0f64;
-    let mut backoff = Duration::from_millis(500);
-    let mut ever_connected = false;
-
-    loop {
-        // ---- connect + start handshake ----
-        let conn = tokio::time::timeout(Duration::from_secs(5), connect_async(url.as_str())).await;
-        let ws = match conn {
-            Ok(Ok((ws, _))) => ws,
-            other => {
-                let err = match other { Ok(Err(e)) => e.to_string(), _ => "connect timeout".into() };
-                events(CaptureEvent::Connection { connected: false, reconnects });
-                log(&events, "warn", format!("API unreachable ({err}); buffering {} frames", out.q.len()));
-                if input_done {
-                    return format!("capture stopped; API unreachable, {} frames not sent (WAVs are saved locally)", out.q.len());
-                }
-                // keep draining audio into the outbox while we wait
-                let deadline = tokio::time::sleep(backoff);
-                tokio::pin!(deadline);
-                loop {
-                    tokio::select! {
-                        _ = &mut deadline => break,
-                        f = rx.recv() => match f { Some(f) => out.push(f), None => { input_done = true; break; } },
-                    }
-                }
-                backoff = (backoff * 2).min(Duration::from_secs(5));
-                continue;
-            }
-        };
-        backoff = Duration::from_millis(500);
-        if ever_connected {
-            reconnects += 1;
-        }
-        ever_connected = true;
-        let (mut sink, mut stream) = ws.split();
-        let start = json!({
-            "type": "start", "run_id": run_id, "language": language, "meta": meta,
-            "token": meta.get("token"), "lead_id": meta.get("lead_id"),
-        });
-        if sink.send(Message::text(start.to_string())).await.is_err() {
-            continue;
-        }
-        events(CaptureEvent::Connection { connected: true, reconnects });
-
-        // ---- streaming ----
-        let mut tele = tokio::time::interval(Duration::from_secs(5));
-        let mut stats = tokio::time::interval(Duration::from_secs(1));
-        let mut stop_sent_at: Option<Instant> = None;
-        let disconnected: bool = loop {
-            tokio::select! {
-                f = rx.recv(), if !input_done => match f {
-                    Some(f) => out.push(f),
-                    None => input_done = true,
-                },
-                m = stream.next() => match m {
-                    Some(Ok(Message::Text(t))) => {
-                        let v: serde_json::Value = serde_json::from_str(t.as_str()).unwrap_or_default();
-                        match v["type"].as_str() {
-                            Some("started") => {
-                                if let Some(id) = v["run_id"].as_str() {
-                                    if run_id.as_deref() != Some(id) {
-                                        events(CaptureEvent::Started { run_id: id.to_string() });
-                                    }
-                                    run_id = Some(id.to_string());
-                                }
-                            }
-                            Some("stopped") => {
-                                let _ = sink.close().await;
-                                return format!("run {} completed", run_id.unwrap_or_default());
-                            }
-                            _ => {}
-                        }
-                    }
-                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break true,
-                    _ => {}
-                },
-                _ = tele.tick() => {
-                    let (bat, ac) = battery();
-                    last_cpu = cpu.sample();
-                    let msg = json!({ "type": "telemetry", "cpu_pct": last_cpu, "battery_pct": bat,
-                                      "on_ac": ac, "dropped_frames": out.dropped, "ts": now_ms() });
-                    if sink.send(Message::text(msg.to_string())).await.is_err() { break true; }
-                },
-                _ = stats.tick() => {
-                    events(CaptureEvent::Stats { frames_sent: sent, buffered: out.q.len(), dropped: out.dropped, cpu_pct: last_cpu });
-                },
-            }
-            // flush everything we have
-            let mut failed = false;
-            while let Some(f) = out.q.pop_front() {
-                if sink.feed(Message::binary(f.clone())).await.is_err() {
-                    out.q.push_front(f);
-                    failed = true;
-                    break;
-                }
-                sent += 1;
-            }
-            if failed || sink.flush().await.is_err() {
-                break true;
-            }
-            if input_done && out.q.is_empty() {
-                match stop_sent_at {
-                    None => {
-                        if sink.send(Message::text(json!({"type": "stop"}).to_string())).await.is_err() {
-                            break true;
-                        }
-                        stop_sent_at = Some(Instant::now());
-                    }
-                    Some(t) if t.elapsed() > Duration::from_secs(15) => {
-                        let _ = sink.close().await;
-                        return "stopped (API did not confirm the stop in 15 s)".into();
-                    }
-                    _ => {}
-                }
-            }
-        };
-        if disconnected {
-            events(CaptureEvent::Connection { connected: false, reconnects });
-            log(&events, "warn", "API connection lost; reconnecting");
-        }
-    }
 }

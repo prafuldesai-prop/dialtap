@@ -5,14 +5,17 @@ import {
   type Call, type Draft, type Followup, type Interest, type Lead, type Meta,
 } from "../lib/api";
 import { LeadPicker } from "./LeadPicker";
+import { speaker, type CallRecord } from "../lib/useLiveCall";
+import { uploadRecording } from "../lib/upload";
 
 export interface SavedCall { call: Call; followup: Followup | null }
 
 interface Props {
   meta: Meta;
-  /** dialtip = recorded by Jarvis (AI fills the form); manual = taken without DialTip */
+  /** dialtip = recorded in DialTap (Vani fills the form); manual = taken without DialTap */
   mode: "dialtip" | "manual";
-  runId?: string | null;
+  /** The recorded call: transcript, Vani reads, recording. Null while the call is still closing. */
+  record?: CallRecord | null;
   lead: Lead | null;
   suggestions?: Lead[];
   onSaved: (r: SavedCall) => void;
@@ -32,7 +35,7 @@ const QUICK: { label: string; ts: () => number }[] = [
   { label: "Next week", ts: () => slot(7) },
 ];
 
-export function WrapUp({ meta, mode, runId, lead: initialLead, suggestions, onSaved, onCancel, cancelLabel }: Props) {
+export function WrapUp({ meta, mode, record, lead: initialLead, suggestions, onSaved, onCancel, cancelLabel }: Props) {
   const [lead, setLead] = useState<Lead | null>(initialLead);
   const [outcome, setOutcome] = useState<string | null>(null);
   const [interest, setInterest] = useState<Interest | null>(null);
@@ -48,6 +51,7 @@ export function WrapUp({ meta, mode, runId, lead: initialLead, suggestions, onSa
   const [drafting, setDrafting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [savingStep, setSavingStep] = useState<string | null>(null);
 
   useEffect(() => setLead(initialLead), [initialLead]);
 
@@ -65,19 +69,26 @@ export function WrapUp({ meta, mode, runId, lead: initialLead, suggestions, onSa
 
   // Recorded call: ask the AI to pre-fill the form as soon as the recording is closed.
   const fetchDraft = () => {
-    if (mode !== "dialtip" || !runId) return;
+    if (mode !== "dialtip" || !record) return;
     setDrafting(true);
-    api<Draft>("/calls/draft", { body: { run_id: runId, lead_id: lead?.id } })
+    setError(null);
+    const insight = record.insights[record.insights.length - 1] ?? null;
+    api<Draft>("/calls/draft", {
+      body: {
+        lead_id: lead?.id ?? null, duration_s: record.durationS, last_insight: insight,
+        lines: record.lines.map((l) => ({ speaker: speaker(l.stream), text: l.text, read: l.read ? { emotion: l.read.emotion, sentiment: l.read.sentiment } : null })),
+      },
+    })
       .then((d) => {
         applyDraft(d);
         if (d.lead) setLead((l) => l ?? { ...d.lead!, extra: {} });
         if (d.duration_s) setMinutes(String(Math.max(1, Math.round(d.duration_s / 60))));
       })
-      .catch((e) => setError(`AI draft failed: ${e.message}. Fill the form yourself.`))
+      .catch((e) => setError(`Vani could not draft the call: ${e.message}. Fill the form yourself.`))
       .finally(() => setDrafting(false));
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(fetchDraft, [runId]);
+  useEffect(fetchDraft, [record]);
 
   const readNote = async () => {
     setDrafting(true);
@@ -96,20 +107,36 @@ export function WrapUp({ meta, mode, runId, lead: initialLead, suggestions, onSa
   const autoFollowup = !followup && !closes && outcome != null && connected &&
     (flagged || interest === "hot" || interest === "warm" || POSITIVE.has(outcome) || draft?.interest === "hot" || draft?.interest === "warm");
   const needsReason = mode === "manual" && connected && !reason;
-  const ready = lead != null && outcome != null && !needsReason && !saving;
+  const ready = lead != null && outcome != null && !needsReason && !saving && (mode === "manual" || record != null);
 
   const save = async () => {
     if (!lead || !outcome) return;
     setSaving(true);
     setError(null);
     try {
+      let recorded: Record<string, unknown> | undefined;
+      if (mode === "dialtip" && record) {
+        let rec: { path: string; bytes: number } | null = null;
+        if (record.recording) {
+          setSavingStep("Uploading the recording");
+          rec = await uploadRecording(record.recording).catch(() => null);
+          if (!rec) setError("The recording could not be uploaded; it is kept on this laptop. Saving the call without it.");
+        }
+        recorded = {
+          recording_path: rec?.path ?? null, recording_bytes: rec?.bytes ?? null,
+          insights: record.insights,
+          lines: record.lines.map((l) => ({ speaker: speaker(l.stream), text: l.text, t_start_ms: l.t_start_ms, t_end_ms: l.t_end_ms, read: l.read ?? null })),
+        };
+      }
+      setSavingStep("Saving");
       const r = await api<SavedCall>("/calls", {
         body: {
           lead_id: lead.id, outcome, interest: connected ? interest : null, summary, next_step: nextStep,
           followup_at: closes ? null : followup, followup_source: followupFromAi ? "ai" : "rep",
-          followup_note: nextStep || null, flagged, run_id: mode === "dialtip" ? runId : null,
+          followup_note: nextStep || null, flagged, recorded,
+          call_at: record ? Math.round(record.startedAt / 1000) : undefined,
           no_dialtip_reason: mode === "manual" ? reason || null : null, direction,
-          duration_s: mode === "manual" && minutes ? Number(minutes) * 60 : undefined,
+          duration_s: mode === "manual" ? (minutes ? Number(minutes) * 60 : undefined) : record?.durationS,
           ai: draft && draft.source !== "none" ? draft : undefined,
         },
       });
@@ -117,6 +144,7 @@ export function WrapUp({ meta, mode, runId, lead: initialLead, suggestions, onSa
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setSaving(false);
+      setSavingStep(null);
     }
   };
 
@@ -125,12 +153,12 @@ export function WrapUp({ meta, mode, runId, lead: initialLead, suggestions, onSa
   return (
     <div className="wrap">
       <div className="wrap-head">
-        <h2>{mode === "dialtip" ? "Wrap up the call" : "Log a call taken without DialTip"}</h2>
+        <h2>{mode === "dialtip" ? "Wrap up the call" : "Log a call taken without DialTap"}</h2>
         {mode === "dialtip" && (
           <span className={`ai-chip ${drafting ? "busy" : ""}`}>
             <Sparkle size={14} weight="fill" />
-            {drafting ? "AI is reading the call" : draft?.source === "claude" ? "Filled in by AI, check it" : draft?.source === "mock" ? "Rough draft (no Claude key)" : "AI draft"}
-            {!drafting && runId && <button className="icon-btn" aria-label="Ask the AI again" onClick={fetchDraft}><ArrowClockwise size={14} /></button>}
+            {!record ? "Closing the call" : drafting ? "Vani is reading the call" : draft?.source === "claude" ? "Filled in by Vani, check it" : "Vani draft"}
+            {!drafting && record && <button className="icon-btn" aria-label="Ask Vani again" onClick={fetchDraft}><ArrowClockwise size={14} /></button>}
           </span>
         )}
       </div>
@@ -172,7 +200,7 @@ export function WrapUp({ meta, mode, runId, lead: initialLead, suggestions, onSa
       {mode === "manual" && (
         <section className="wrap-sec two">
           <label className="field">
-            <span>Why not DialTip?{connected && <em className="req"> required</em>}</span>
+            <span>Why not DialTap?{connected && <em className="req"> required</em>}</span>
             <select value={reason} onChange={(e) => setReason(e.target.value)}>
               <option value="">Choose</option>
               {Object.entries(meta.no_dialtip_reasons).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -196,7 +224,7 @@ export function WrapUp({ meta, mode, runId, lead: initialLead, suggestions, onSa
         <section className="wrap-sec">
           <h3>Summary</h3>
           <textarea rows={mode === "dialtip" ? 4 : 5} value={summary} onChange={(e) => setSummary(e.target.value)}
-            placeholder={mode === "manual" ? "What did the customer say? What do they need? What did you agree?" : "AI summary appears here"} />
+            placeholder={mode === "manual" ? "What did the customer say? What do they need? What did you agree?" : "Vani's summary appears here"} />
           {mode === "manual" && (
             <button className="ghost small-btn" disabled={!summary.trim() || drafting} onClick={readNote}>
               <Sparkle size={14} /> {drafting ? "Reading" : "Tidy my note and suggest a follow-up"}
@@ -231,13 +259,13 @@ export function WrapUp({ meta, mode, runId, lead: initialLead, suggestions, onSa
               {followup && (
                 <p className="hint">
                   <CheckCircle size={15} weight="fill" className="pos-text" /> Reminder {fmtWhen(followup)}
-                  {followupFromAi && draft?.followup_reason && <span className="muted"> · AI: {draft.followup_reason}</span>}
+                  {followupFromAi && draft?.followup_reason && <span className="muted"> · Vani: {draft.followup_reason}</span>}
                 </p>
               )}
-              {autoFollowup && <p className="hint muted">No date picked: DialTip will remind you next working day at 11:00, because this looks like a chance.</p>}
+              {autoFollowup && <p className="hint muted">No date picked: DialTap will remind you next working day at 11:00, because this looks like a chance.</p>}
             </>
           ) : (
-            <p className="hint muted">DialTip will try again in about 3 hours (up to 3 tries).</p>
+            <p className="hint muted">DialTap will try again in about 3 hours (up to 3 tries).</p>
           )}
           <button className={`flag ${flagged ? "on" : ""}`} onClick={() => setFlagged((f) => !f)} aria-pressed={flagged}>
             <Flag size={16} weight={flagged ? "fill" : "regular"} /> {flagged ? "Flagged as a chance" : "Flag as a chance"}
@@ -248,9 +276,9 @@ export function WrapUp({ meta, mode, runId, lead: initialLead, suggestions, onSa
       {error && <p className="error" role="alert"><WarningCircle size={16} /> {error}</p>}
 
       <div className="wrap-actions">
-        <button className="primary" disabled={!ready} onClick={save}>{saving ? "Saving" : "Save call"}</button>
+        <button className="primary" disabled={!ready} onClick={save}>{saving ? savingStep ?? "Saving" : "Save call"}</button>
         {onCancel && <button className="ghost" onClick={onCancel}>{cancelLabel ?? "Cancel"}</button>}
-        {needsReason && <span className="muted small">Pick why DialTip was not used.</span>}
+        {needsReason && <span className="muted small">Pick why DialTap was not used.</span>}
         {!lead && <span className="muted small">Pick the lead first.</span>}
       </div>
     </div>

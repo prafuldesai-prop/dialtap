@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowCounterClockwise, Stop } from "@phosphor-icons/react";
-import type { CallFeed } from "../lib/useCallFeed";
+import type { CallFeed } from "../lib/useLiveCall";
 import type { CaptureInfo } from "../lib/types";
 import { Transcript } from "./Transcript";
 import { JarvisPanel } from "./JarvisPanel";
@@ -13,9 +13,11 @@ interface Props {
   ended: boolean;
   endReason: string | null;
   reconnects: number;
+  /** A problem the rep should see during the call (e.g. transcription is off). */
+  notice?: string | null;
   onStop: () => void;
   onNewCall: () => void;
-  /** Replaces the Jarvis panel once the call has ended (the wrap-up form). */
+  /** Replaces the Vani panel once the call has ended (the wrap-up form). */
   side?: ReactNode;
   /** Who the call is with, shown above the transcript. */
   title?: ReactNode;
@@ -23,7 +25,7 @@ interface Props {
   autoStop?: { left: number; onCancel: () => void } | null;
 }
 
-export function LiveCall({ feed, levels, info, ended, endReason, reconnects, onStop, onNewCall, side, title, autoStop }: Props) {
+export function LiveCall({ feed, levels, info, ended, endReason, reconnects, onStop, onNewCall, side, title, autoStop, notice }: Props) {
   return (
     <main className={`live ${ended && side ? "wrapping" : ""}`}>
       <section className="live-transcript" aria-label="Live transcript">
@@ -34,7 +36,8 @@ export function LiveCall({ feed, levels, info, ended, endReason, reconnects, onS
             <button className="ghost small-btn" onClick={autoStop.onCancel}>Keep listening</button>
           </div>
         )}
-        <Transcript lines={feed.lines} interim={feed.interim} ended={ended} />
+        {notice && !autoStop && <div className="autostop" role="status">{notice}</div>}
+        <Transcript lines={feed.lines} interim={feed.interim} ended={ended} reading={feed.stats?.jarvis !== "off"} />
       </section>
       {ended && side ? <aside className="wrap-side">{side}</aside> : <JarvisPanel feed={feed} />}
       <footer className="live-footer">

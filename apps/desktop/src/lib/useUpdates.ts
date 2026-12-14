@@ -1,10 +1,11 @@
 /**
- * Updates from the office server. Checks when the app starts and every 30 minutes.
+ * Updates from the DialTap portal (signed installers an admin published on the Download page). Checks when the app starts and every 30 minutes.
  * - Found within the first 2 minutes after start (nobody is on a call yet): installs right away.
  * - Found later: offers "Restart to update"; never during a call (the core refuses too).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { inTauri, invoke } from "./bridge";
+import { accessToken } from "./cloud";
 
 export interface UpdateInfo { current: string; version: string; notes: string | null }
 export type UpdateState =
@@ -26,7 +27,7 @@ export function useUpdates(server: string | null, busy: boolean) {
     if (!server || busyRef.current) return;
     setState({ kind: "installing", info });
     try {
-      await invoke("update_install", { server }); // restarts the app on success
+      await invoke("update_install", { server, token: await accessToken() }); // restarts the app on success
     } catch (e) {
       setState({ kind: "failed", info, error: String(e) });
     }
@@ -37,7 +38,7 @@ export function useUpdates(server: string | null, busy: boolean) {
     let stop = false;
     const check = async () => {
       try {
-        const info = await invoke<UpdateInfo | null>("update_check", { server });
+        const info = await invoke<UpdateInfo | null>("update_check", { server, token: await accessToken() });
         if (stop || !info) return;
         if (Date.now() - STARTED < AUTO_WINDOW_MS && !busyRef.current) void install(info);
         else setState((s) => (s.kind === "installing" ? s : { kind: "ready", info }));

@@ -7,12 +7,18 @@ interface Props {
   lines: Line[];
   interim: Partial<Record<Stream, string>>;
   ended: boolean;
+  /** False when Vani is off: no per-line read will come. */
+  reading?: boolean;
 }
 
-const time = (ms: number | null) =>
-  ms == null ? "" : new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+/** Time into the call, m:ss. */
+const time = (ms: number | null) => {
+  if (ms == null) return "";
+  const s = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
 
-export function Transcript({ lines, interim, ended }: Props) {
+export function Transcript({ lines, interim, ended, reading = true }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   useEffect(() => {
@@ -51,7 +57,7 @@ export function Transcript({ lines, interim, ended }: Props) {
             <span className="when mono">{time(l.t_start_ms)}</span>
           </header>
           <p>{l.text}</p>
-          <ReadChips read={l.read} voice={l.voice} />
+          <ReadChips read={l.read} voice={l.voice} reading={reading} />
         </motion.article>
       ))}
       {pending.map(([s, text]) => (
@@ -64,8 +70,8 @@ export function Transcript({ lines, interim, ended }: Props) {
   );
 }
 
-function ReadChips({ read, voice }: { read?: Read; voice?: Voice }) {
-  if (!read) return <div className="chips"><span className="chip ghost">Reading</span></div>;
+function ReadChips({ read, voice, reading }: { read?: Read; voice?: Voice; reading: boolean }) {
+  if (!read) return reading ? <div className="chips"><span className="chip ghost">Reading</span></div> : null;
   const v = valence(read.emotion);
   const Icon = v === "pos" ? Smiley : v === "neg" ? SmileySad : SmileyMeh;
   return (

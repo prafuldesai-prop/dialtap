@@ -149,33 +149,32 @@ fn main() -> anyhow::Result<()> {
             };
             let seconds: u64 = get("--seconds").map(|s| s.parse()).transpose()?.unwrap_or(30);
             let cfg = CaptureConfig {
-                api_url: get("--api").unwrap_or("ws://127.0.0.1:8000/ws/ingest".into()),
                 target_pid: pid,
                 target_name: name,
                 call_type: get("--call-type").map(|s| s.parse()).transpose()?.or(call_type),
                 out_dir: get("--out").map(Into::into).unwrap_or_else(|| std::env::temp_dir().join("dialtip")),
                 language: get("--language"),
+                keyterms: vec![],
                 audio_output: get("--output"),
                 phone_capture_id: get("--endpoint"),
                 bridge: has("--bridge"),
                 phone_render_id: get("--phone-out"),
                 mic_id: get("--mic"),
                 headset_render_id: get("--headset-out"),
-                auth_token: get("--token"),
-                lead_id: None,
             };
             let events: capture::EventSink = Arc::new(|ev: CaptureEvent| match ev {
-                CaptureEvent::Levels { .. } => {}
+                CaptureEvent::Levels { .. } | CaptureEvent::Audio { .. } => {}
                 other => println!("{}", serde_json::to_string(&other).unwrap()),
             });
-            let handle = capture::start(cfg, events)?;
+            let token = Arc::new(std::sync::Mutex::new(get("--dg-token")));
+            let handle = capture::start(cfg, token, events)?;
             println!("{}", serde_json::to_string_pretty(&handle.info)?);
             println!("** RECORDING FOR TEST — {seconds} s **");
             std::thread::sleep(Duration::from_secs(seconds));
             handle.stop();
         }
         _ => {
-            eprintln!("usage: dialtip-cli targets | endpoints | ready | watch | capture [--endpoint ID [--bridge] [--phone-out ID]] [--pid N | --name EXE | --system] [--seconds N] [--api URL] [--out DIR]");
+            eprintln!("usage: dialtip-cli targets | endpoints | ready | watch | capture [--endpoint ID [--bridge] [--phone-out ID]] [--pid N | --name EXE | --system] [--seconds N] [--dg-token JWT] [--out DIR]");
         }
     }
     Ok(())

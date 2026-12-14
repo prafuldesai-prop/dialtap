@@ -1,23 +1,22 @@
 import { useEffect, useState } from "react";
 import { useAppVersion } from "../lib/useAppVersion";
-import { Record, Sparkle, WifiHigh, WifiSlash, Waveform, SignOut, SlidersHorizontal, House, PhoneIncoming } from "@phosphor-icons/react";
+import { Record, Sparkle, WifiSlash, Waveform, SignOut, SlidersHorizontal, House, PhoneIncoming } from "@phosphor-icons/react";
 
 interface Props {
   phase: "idle" | "starting" | "live" | "ended";
   startedAt: number | null;
   apiConnected: boolean;
-  jarvis: "claude" | "mock" | "off" | null;
+  jarvis: "claude" | "off" | null;
   userName: string | null;
   view: "home" | "setup";
   onView: (v: "home" | "setup") => void;
   onSignOut: () => void;
   callLabel: string | null;
-  onServer: () => void;
 }
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
-export function TopBar({ phase, startedAt, apiConnected, jarvis, userName, view, onView, onSignOut, callLabel, onServer }: Props) {
+export function TopBar({ phase, startedAt, apiConnected, jarvis, userName, view, onView, onSignOut, callLabel }: Props) {
   const version = useAppVersion();
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -34,8 +33,8 @@ export function TopBar({ phase, startedAt, apiConnected, jarvis, userName, view,
       <div className="topbar-left">
         <div className="brand">
           <Waveform size={20} weight="bold" />
-          <span>DialTip</span>
-          {version && <span className="app-version" title="DialTip app version (updates itself)">v{version}</span>}
+          <span>DialTap</span>
+          {version && <span className="app-version" title="DialTap app version (updates itself)">v{version}</span>}
         </div>
         {userName && !inCall && (
           <nav className="tabs" aria-label="Sections">
@@ -60,13 +59,14 @@ export function TopBar({ phase, startedAt, apiConnected, jarvis, userName, view,
       </div>
 
       <div className="topbar-status">
-        <button className={`status status-btn ${apiConnected ? "ok" : "bad"}`} title="DialTip server: click to change its address" onClick={onServer}>
-          {apiConnected ? <WifiHigh size={16} /> : <WifiSlash size={16} />}
-          {apiConnected ? "Server" : "Server offline"}
-        </button>
-        <span className={`status ${jarvis === "claude" ? "ok" : jarvis === "mock" ? "warn" : ""}`} title="Who analyses the call">
+        {!apiConnected && (
+          <span className="status bad" title="Transcription lost its connection; it reconnects by itself">
+            <WifiSlash size={16} /> Reconnecting
+          </span>
+        )}
+        <span className={`status ${jarvis === "claude" ? "ok" : ""}`} title="Vani reads the call live">
           <Sparkle size={16} weight={jarvis === "claude" ? "fill" : "regular"} />
-          {jarvis === "claude" ? "Claude" : jarvis === "mock" ? "Jarvis (mock)" : jarvis === "off" ? "Jarvis off" : "Jarvis"}
+          {jarvis === "off" ? "Vani off" : "Vani"}
         </span>
         {userName && (
           <span className="user">

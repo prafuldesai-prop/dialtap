@@ -112,10 +112,10 @@ export function LeadCard({ leadId, meta, refreshKey, capturing, notReady, onDial
             <Phone size={17} weight="fill" /> {notReady ? "Call anyway" : "Call with Phone Link"}
           </button>
           <button className="ghost" disabled={capturing} onClick={() => onStartJarvis(lead)} title="Already on a call with this lead? Start listening now.">
-            <Waveform size={16} /> Start Jarvis now
+            <Waveform size={16} /> Start Vani now
           </button>
           <button className="ghost" onClick={() => onLogManual(lead)}>
-            <NotePencil size={16} /> Log call without DialTip
+            <NotePencil size={16} /> Log call without DialTap
           </button>
         </div>
         <div className="quick-row">

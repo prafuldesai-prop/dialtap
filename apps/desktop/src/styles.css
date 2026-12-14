@@ -509,3 +509,9 @@ input[type="datetime-local"], .fu-edit input, .queue-search select {
 .dial-warn { margin: 0 0 6px; color: var(--neg, #b42318); font-size: 13px; width: 100%; }
 
 .app-version { margin-left: 6px; padding: 1px 6px; border-radius: 6px; font-size: 11px; font-weight: 500; color: var(--muted); background: var(--surface-2); font-variant-numeric: tabular-nums; }
+
+/* Vani: answer found in the lead's project documents */
+.doc-answer { display: grid; gap: 4px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); }
+.doc-answer > span:first-child { display: flex; align-items: center; gap: 6px; }
+.doc-answer p { margin: 0; font-size: 14px; line-height: 1.45; color: var(--text); }
+.login-foot { display: block; margin-top: 14px; line-height: 1.45; }

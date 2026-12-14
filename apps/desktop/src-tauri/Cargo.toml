@@ -1,7 +1,7 @@
 [package]
 name = "dialtip-desktop"
-version = "0.2.4"
-description = "Dialtip audio capture test rig"
+version = "0.3.0"
+description = "DialTap desktop app: live call capture and Vani"
 edition = "2021"
 default-run = "dialtip-desktop"
 
@@ -21,7 +21,8 @@ anyhow = "1"
 hound = "3.5"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 tokio = { version = "1", features = ["rt", "macros", "sync", "time"] }
-tokio-tungstenite = "0.26"
+tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
+base64 = "0.22"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 tauri-plugin-updater = "2"
 

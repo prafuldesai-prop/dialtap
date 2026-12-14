@@ -112,7 +112,7 @@ export function Home(p: Props) {
           <div className="detail-empty">
             <Sparkle size={28} />
             <h2>Pick a lead to start</h2>
-            <p className="muted">Overdue follow-ups first, then today's, then new leads. When you take a call on this laptop, DialTip notices it and asks whether to start Jarvis.</p>
+            <p className="muted">Overdue follow-ups first, then today's, then new leads. When you take a call on this laptop, DialTap notices it and asks whether to start Vani.</p>
           </div>
         )}
       </section>

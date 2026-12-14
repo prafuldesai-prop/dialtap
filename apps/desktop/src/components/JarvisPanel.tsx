@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Copy, Check, Flag, Lightbulb, Sparkle, ThumbsUp, Warning } from "@phosphor-icons/react";
-import type { CallFeed } from "../lib/useCallFeed";
+import { Copy, Check, Flag, Lightbulb, Sparkle, ThumbsUp, Warning, BookOpen } from "@phosphor-icons/react";
+import type { CallFeed } from "../lib/useLiveCall";
 import { label, valence } from "../lib/types";
 
 const TEMPS = ["cold", "cool", "warm", "hot"] as const;
@@ -12,20 +12,15 @@ export function JarvisPanel({ feed }: { feed: CallFeed }) {
   const talk = insight?.talk ?? stats?.talk;
 
   return (
-    <aside className="jarvis" aria-label="Jarvis">
+    <aside className="jarvis" aria-label="Vani">
       <div className="jarvis-head">
         <Sparkle size={18} weight="fill" />
-        <h2>Jarvis</h2>
+        <h2>Vani</h2>
         {feed.insightAt && <span className="muted small">updated {ago(feed.insightAt)}</span>}
       </div>
 
-      {provider === "off" && (
-        <div className="notice">
-          Jarvis is off. Add <code>ANTHROPIC_API_KEY</code> to the repo's <code>.env</code> and restart the API.
-        </div>
-      )}
-      {provider === "mock" && <div className="notice">Mock analysis for demos without a Claude key.</div>}
-      {feed.jarvisError && <div className="notice bad">{feed.jarvisError}</div>}
+      {feed.jarvisError ? <div className={`notice ${provider === "off" ? "" : "bad"}`}>{feed.jarvisError}</div>
+        : provider === "off" && <div className="notice">Vani is off for this call.</div>}
 
       {!insight ? (
         <div className="jarvis-wait">
@@ -62,6 +57,16 @@ export function JarvisPanel({ feed }: { feed: CallFeed }) {
             <p className="state">{insight.customer_state}</p>
 
             <SayNext text={insight.next_best_line} />
+
+            {insight.answer && (
+              <div className="doc-answer">
+                <span className="muted small"><BookOpen size={14} /> From the project documents</span>
+                <p>{insight.answer}</p>
+                {insight.sources && insight.sources.length > 0 && (
+                  <span className="muted small">{insight.sources.map((x) => `[${x.n}] ${x.document}`).join("  ")}</span>
+                )}
+              </div>
+            )}
 
             <Bullets icon={<ThumbsUp size={15} />} title="Buying signals" items={insight.buying_signals} tone="pos" />
             <Bullets icon={<Warning size={15} />} title="Objections" items={insight.objections} tone="neg" />

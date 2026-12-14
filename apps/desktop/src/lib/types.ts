@@ -28,7 +28,6 @@ export interface Defaults {
   mic: string | null;
   mic_error: string | null;
   out_dir: string;
-  api_url: string;
 }
 
 export interface CaptureInfo {
@@ -45,11 +44,16 @@ export interface CaptureInfo {
 
 export type CaptureEvent =
   | { kind: "levels"; rep_db: number; customer_db: number }
-  | { kind: "started"; run_id: string }
-  | { kind: "connection"; connected: boolean; reconnects: number }
-  | { kind: "stats"; frames_sent: number; buffered: number; dropped: number; cpu_pct: number }
+  | { kind: "audio"; stream: Stream; ts_ms: number; pcm: string }
+  | { kind: "stt"; stream: Stream; piece: SttPiece }
   | { kind: "log"; level: string; message: string }
   | { kind: "stopped"; reason: string };
+
+export type SttPiece =
+  | { kind: "result"; text: string; is_final: boolean; speech_final: boolean; t0_ms: number | null; t1_ms: number | null; w0_ms: number | null; w1_ms: number | null }
+  | { kind: "utterance_end" }
+  | { kind: "status"; connected: boolean; reconnects: number; message: string | null }
+  | { kind: "error"; message: string };
 
 export interface Read {
   emotion: string;
@@ -70,6 +74,7 @@ export interface Line {
   stream: Stream;
   text: string;
   t_start_ms: number | null;
+  t_end_ms: number | null;
   latency_ms: number | null;
   read?: Read;
   voice?: Voice;
@@ -85,13 +90,16 @@ export interface Insight {
   next_best_line: string;
   coaching: string;
   talk?: { rep_s: number; customer_s: number; rep_ratio: number | null };
+  /** An answer from the project documents, with its [n] reference. */
+  answer?: string | null;
+  sources?: { n: number; document: string }[];
 }
 
 export interface LiveStats {
   latency_median_ms: number | null;
   latency_worst_ms: number | null;
   talk: { rep_s: number; customer_s: number; rep_ratio: number | null };
-  jarvis: "claude" | "mock" | "off";
+  jarvis: "claude" | "off";
   streams: Record<Stream, { stt_error: string | null; gaps: number }>;
 }
 

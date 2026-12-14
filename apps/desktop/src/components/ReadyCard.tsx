@@ -35,7 +35,7 @@ export function ReadyCard({ readiness, onFix, onRefresh }: { readiness: Readines
         <button className="icon-btn" aria-label="Check again" title="Check again" onClick={onRefresh}><ArrowsClockwise size={15} /></button>
       </div>
       <CheckList readiness={readiness} onFix={onFix} onlyProblems />
-      <p className="muted small">Calls taken now are not recorded; the customer's voice won't reach DialTip.</p>
+      <p className="muted small">Calls taken now are not recorded; the customer's voice won't reach DialTap.</p>
     </div>
   );
 }
