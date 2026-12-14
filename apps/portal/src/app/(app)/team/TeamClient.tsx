@@ -27,12 +27,22 @@ function OneTimePassword({ email, secret }: { email?: string; secret: string }) 
 
 export function AddMember() {
   const [open, setOpen] = useState(false);
+  const [round, setRound] = useState(0);
+  return (
+    <Dialog.Root open={open} onOpenChange={(o) => { setOpen(o); if (o) setRound((r) => r + 1); }}>
+      <Dialog.Trigger><Button><UserPlus size={16} /> Add person</Button></Dialog.Trigger>
+      <Dialog.Content maxWidth="460px">
+        <AddMemberForm key={round} />
+      </Dialog.Content>
+    </Dialog.Root>
+  );
+}
+
+function AddMemberForm() {
   const [state, action, pending] = useActionState(createMember, null);
   const [email, setEmail] = useState("");
   return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
-      <Dialog.Trigger><Button><UserPlus size={16} /> Add person</Button></Dialog.Trigger>
-      <Dialog.Content maxWidth="460px">
+      <>
         <Dialog.Title>Add a person</Dialog.Title>
         <Dialog.Description size="2" color="gray" mb="4">They sign in to the portal and the DialTap desktop app with this email.</Dialog.Description>
         {state?.secret ? (
@@ -63,8 +73,7 @@ export function AddMember() {
             </Flex>
           </form>
         )}
-      </Dialog.Content>
-    </Dialog.Root>
+      </>
   );
 }
 

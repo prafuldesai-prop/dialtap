@@ -20,12 +20,16 @@ export async function createMember(_: FormState, form: FormData): Promise<FormSt
   const role = form.get("role") === "admin" ? "admin" : "rep";
   if (!full_name || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { error: "Enter a name and a valid email." };
   const password = tempPassword();
-  const { error } = await createAdminClient().auth.admin.createUser({
+  const admin = createAdminClient();
+  const { data, error } = await admin.auth.admin.createUser({
     email, password, email_confirm: true,
     user_metadata: { full_name },
     app_metadata: { role, must_change_password: true },
   });
-  if (error) return { error: error.message.includes("already") ? "Someone already has that email." : error.message };
+  if (error || !data.user) return { error: error?.message.includes("already") ? "Someone already has that email." : error?.message ?? "Could not create the account." };
+  // Supabase adds app_metadata after the insert trigger runs, so set role and first-sign-in flag here.
+  const { error: pErr } = await admin.from("profiles").update({ role, full_name, must_change_password: true }).eq("id", data.user.id);
+  if (pErr) return { error: pErr.message };
   revalidatePath("/team");
   return { ok: `${full_name} can now sign in with ${email}.`, secret: password };
 }

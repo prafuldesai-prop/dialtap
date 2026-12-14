@@ -14,12 +14,15 @@ export async function createFirstAdmin(_: FormState, form: FormData): Promise<Fo
   if (!full_name || !email) return { error: "Enter your name and email." };
   if (password.length < 10) return { error: "Use a password of at least 10 characters." };
   if (password !== String(form.get("confirm") ?? "")) return { error: "The two passwords don't match." };
-  const { error } = await admin.auth.admin.createUser({
+  const { data, error } = await admin.auth.admin.createUser({
     email, password, email_confirm: true,
     user_metadata: { full_name },
     app_metadata: { role: "admin" },
   });
-  if (error) return { error: error.message };
+  if (error || !data.user) return { error: error?.message ?? "Could not create the account." };
+  // Supabase adds app_metadata after the insert trigger runs, so set the role on the profile here.
+  const { error: pErr } = await admin.from("profiles").update({ role: "admin", full_name }).eq("id", data.user.id);
+  if (pErr) return { error: pErr.message };
   const supabase = await createClient();
   await supabase.auth.signInWithPassword({ email, password });
   redirect("/dashboard");
