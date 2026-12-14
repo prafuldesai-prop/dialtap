@@ -1,6 +1,6 @@
 [package]
 name = "dialtip-desktop"
-version = "0.2.2"
+version = "0.2.4"
 description = "Dialtip audio capture test rig"
 edition = "2021"
 default-run = "dialtip-desktop"
@@ -40,6 +40,10 @@ windows = { version = "0.61", features = [
   "Win32_Devices_FunctionDiscovery",
   "Win32_Devices_DeviceAndDriverInstallation",
   "Win32_UI_Shell_PropertiesSystem",
+  "Devices_Enumeration",
+  "Devices_Radios",
+  "Foundation",
+  "Foundation_Collections",
   "Win32_Security",
 ] }
 

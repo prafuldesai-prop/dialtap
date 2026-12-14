@@ -1,4 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { ReadyCard } from "./ReadyCard";
+import type { Readiness } from "../lib/useReadiness";
 import { MagnifyingGlass, Flag, WarningCircle, Clock, Sparkle, UserPlus, CalendarBlank } from "@phosphor-icons/react";
 import { api, fmtLate, fmtWhen, type Day, type Followup, type Lead, type LeadDetail, type Meta } from "../lib/api";
 import { LeadCard, sourceLabel } from "./LeadCard";
@@ -15,6 +17,9 @@ interface Props {
   onStartJarvis: (lead: LeadDetail) => void;
   onLogManual: (lead: LeadDetail | null) => void;
   onChanged: () => void;
+  readiness: Readiness | null;
+  onFix: (action: string) => void;
+  onRefreshReady: () => void;
 }
 
 export function Home(p: Props) {
@@ -39,6 +44,7 @@ export function Home(p: Props) {
   return (
     <main className="home">
       <section className="queue" aria-label="My day">
+        <ReadyCard readiness={p.readiness} onFix={p.onFix} onRefresh={p.onRefreshReady} />
         {s && (
           <div className="today-strip">
             <Stat n={s.calls} label="calls" />
@@ -100,7 +106,7 @@ export function Home(p: Props) {
 
       <section className="detail">
         {p.selected ? (
-          <LeadCard key={p.selected} leadId={p.selected} meta={p.meta} refreshKey={p.refreshKey} capturing={p.capturing}
+          <LeadCard key={p.selected} leadId={p.selected} meta={p.meta} refreshKey={p.refreshKey} capturing={p.capturing} notReady={p.readiness && !p.readiness.ready ? p.readiness.checks.find((c) => !c.ok)?.label ?? "Not ready" : null}
             onDialled={p.onDialled} onStartJarvis={p.onStartJarvis} onLogManual={(l) => p.onLogManual(l)} onChanged={p.onChanged} />
         ) : (
           <div className="detail-empty">

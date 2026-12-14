@@ -31,3 +31,4 @@ services/api/data/
 Thumbs.db
 .vscode/
 .idea/
+*.tsbuildinfo

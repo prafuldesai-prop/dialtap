@@ -2,6 +2,7 @@ import { useState } from "react";
 import { MagnifyingGlass, SignIn, Waveform, WarningCircle } from "@phosphor-icons/react";
 import { api, getServer, normalizeServer, setServer, type Session } from "../lib/api";
 import { findServer, probe, saveIdentity } from "../lib/discover";
+import { useAppVersion } from "../lib/useAppVersion";
 
 export function Login({ onSignedIn }: { onSignedIn: (s: Session) => void }) {
   const [server, setServerInput] = useState(getServer() || "127.0.0.1:8000");
@@ -10,6 +11,7 @@ export function Login({ onSignedIn }: { onSignedIn: (s: Session) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [finding, setFinding] = useState<string | null>(null);
+  const version = useAppVersion();
 
   const find = async () => {
     setError(null);
@@ -57,6 +59,7 @@ export function Login({ onSignedIn }: { onSignedIn: (s: Session) => void }) {
         <div className="brand login-brand">
           <Waveform size={22} weight="bold" />
           <span>DialTip</span>
+          {version && <span className="app-version">v{version}</span>}
         </div>
         <h1>Sign in</h1>
         <p className="muted">Use the username and password your admin gave you.</p>

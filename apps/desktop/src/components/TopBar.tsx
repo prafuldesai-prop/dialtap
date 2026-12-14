@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useAppVersion } from "../lib/useAppVersion";
 import { Record, Sparkle, WifiHigh, WifiSlash, Waveform, SignOut, SlidersHorizontal, House, PhoneIncoming } from "@phosphor-icons/react";
 
 interface Props {
@@ -17,6 +18,7 @@ interface Props {
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
 export function TopBar({ phase, startedAt, apiConnected, jarvis, userName, view, onView, onSignOut, callLabel, onServer }: Props) {
+  const version = useAppVersion();
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     if (phase !== "live") return;
@@ -33,6 +35,7 @@ export function TopBar({ phase, startedAt, apiConnected, jarvis, userName, view,
         <div className="brand">
           <Waveform size={20} weight="bold" />
           <span>DialTip</span>
+          {version && <span className="app-version" title="DialTip app version (updates itself)">v{version}</span>}
         </div>
         {userName && !inCall && (
           <nav className="tabs" aria-label="Sections">

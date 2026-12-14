@@ -1,0 +1,42 @@
+export const TZ = "Asia/Kolkata";
+
+/** Start of today in India time, as an ISO string. */
+export function startOfTodayIso(now = new Date()) {
+  const ymd = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  return new Date(`${ymd}T00:00:00+05:30`).toISOString();
+}
+
+export function fmtTime(iso: string | null | undefined) {
+  if (!iso) return "-";
+  return new Intl.DateTimeFormat("en-IN", { timeZone: TZ, hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+}
+
+export function fmtDay(iso: string | null | undefined) {
+  if (!iso) return "-";
+  return new Intl.DateTimeFormat("en-IN", { timeZone: TZ, day: "numeric", month: "short" }).format(new Date(iso));
+}
+
+export function fmtWhen(iso: string | null | undefined) {
+  if (!iso) return "-";
+  const d = new Date(iso);
+  const today = startOfTodayIso();
+  return d.toISOString() >= today ? fmtTime(iso) : `${fmtDay(iso)}, ${fmtTime(iso)}`;
+}
+
+export const LEAD_STATUS: Record<string, { label: string; color: "gray" | "jade" | "amber" | "blue" | "red" | "grass" | "orange" }> = {
+  new: { label: "New", color: "gray" },
+  attempted: { label: "Attempted", color: "orange" },
+  interested: { label: "Interested", color: "jade" },
+  follow_up: { label: "Follow-up", color: "amber" },
+  meeting: { label: "Meeting", color: "blue" },
+  won: { label: "Won", color: "grass" },
+  lost: { label: "Not interested", color: "gray" },
+  invalid: { label: "Wrong number", color: "red" },
+  dnc: { label: "Do not call", color: "red" },
+};
+
+export const OUTCOME: Record<string, string> = {
+  no_answer: "No answer", busy: "Busy", switched_off: "Switched off", wrong_number: "Wrong number",
+  interested: "Interested", callback: "Call back later", meeting_booked: "Meeting booked", won: "Deal won",
+  not_interested: "Not interested", do_not_call: "Do not call",
+};

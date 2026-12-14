@@ -97,3 +97,32 @@ Why process loopback is silent for WhatsApp is still unknown. Its call stream ma
 | Lines split mid-sentence (Deepgram sends a final piece every ~3-4 s; each piece became a line) | ❌ → fixed: pieces are joined until the speaker pauses (speech_final / UtteranceEnd 1 s, endpointing 500 ms, cut at a sentence end after 20 s). Same 60 s of rep audio: 11 lines → 4 |
 | Names and company misheard ("Kronal", "Propellus") | ❌ → fixed with Deepgram keyterms: company terms (`DEEPGRAM_KEYTERMS`) + the rep's and the lead's names per call. Now "Kunal", "Propelius" |
 | Customer side accuracy | ⚠️ weaker than the rep's (phone line + Bluetooth), a few wrong words per minute. Re-transcribing the whole recording after the call was tried and was **not** better, so not used |
+
+## 2026-12-14: can our own app take the phone's call without Phone Link? (office PC, Intel BT, OnePlus 11R)
+Windows exposes the paired phone's hands-free link through `Windows.ApplicationModel.Calls.PhoneLineTransportDevice`
+(the API Phone Link uses). Probe from an unpackaged desktop process (`hfp_probe.ps1`, phone connected, Phone Link running):
+
+| Step | Result |
+|---|---|
+| Find the phone's phone-line device | ✅ 1 device (OnePlus 11R 5G, Bluetooth, AudioRoutingStatus = CanRouteToLocalDevice) |
+| `RequestAccessAsync()` | ❌ **DeniedBySystem** |
+| `IsRegistered()` / `Connect()` | ❌ not registered, Connect returns false |
+
+Conclusion: a normal (unpackaged) desktop app cannot act as the phone's hands-free device; Windows reserves it.
+Only remaining path: ship DialTip as a sideloaded MSIX package declaring the restricted capability for phone-line
+transport, self-signed and trusted on each rep laptop. Unproven; Windows may still deny non-Microsoft packages.
+
+### Same test as a packaged app (MSIX, Developer Mode, 2026-12-14)
+Test app packaged with the same restricted capabilities Phone Link declares (`rescap:phoneLineTransportManagement`,
+`rescap:phoneCallSystem`, `uap:phoneCall`, `runFullTrust`, `bluetooth`), installed with Add-AppxPackage -Register.
+
+| Step | Result |
+|---|---|
+| RequestAccessAsync | ❌ DeniedBySystem (3) |
+| RegisterApp / ConnectAsync | ❌ Access is denied (0x80070005) |
+| Windows privacy switches (phone calls, Bluetooth, radios) | all Allow, so not the cause |
+
+Conclusion: Windows only lets Microsoft's own Phone Link take the phone's hands-free role. Even a package declaring the
+same permissions is refused, so a third-party app cannot make the laptop act as the phone's Bluetooth headset.
+For calls on the phone, the options are Phone Link (then capture as today), the phone on speaker, or an external
+hands-free device. Test package removed afterwards.

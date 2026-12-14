@@ -13,6 +13,8 @@ interface Props {
   meta: Meta;
   refreshKey: number;
   capturing: boolean;
+  /** first readiness problem, if the laptop is not ready for calls */
+  notReady?: string | null;
   onDialled: (lead: LeadDetail) => void;
   onStartJarvis: (lead: LeadDetail) => void;
   onLogManual: (lead: LeadDetail) => void;
@@ -21,7 +23,7 @@ interface Props {
 
 const QUICK = ["no_answer", "busy", "switched_off"];
 
-export function LeadCard({ leadId, meta, refreshKey, capturing, onDialled, onStartJarvis, onLogManual, onChanged }: Props) {
+export function LeadCard({ leadId, meta, refreshKey, capturing, notReady, onDialled, onStartJarvis, onLogManual, onChanged }: Props) {
   const [lead, setLead] = useState<LeadDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -103,8 +105,11 @@ export function LeadCard({ leadId, meta, refreshKey, capturing, onDialled, onSta
           )}
         </div>
         <div className="dial-actions">
-          <button className="primary" disabled={!lead.phone || capturing} onClick={dial}>
-            <Phone size={17} weight="fill" /> Call with Phone Link
+          {notReady && !capturing && (
+            <p className="dial-warn" role="alert">Not ready for calls: {notReady}. See the top of My day.</p>
+          )}
+          <button className={notReady ? "ghost" : "primary"} disabled={!lead.phone || capturing} onClick={dial}>
+            <Phone size={17} weight="fill" /> {notReady ? "Call anyway" : "Call with Phone Link"}
           </button>
           <button className="ghost" disabled={capturing} onClick={() => onStartJarvis(lead)} title="Already on a call with this lead? Start listening now.">
             <Waveform size={16} /> Start Jarvis now

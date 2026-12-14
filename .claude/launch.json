@@ -77,6 +77,17 @@
         "NEXT_PUBLIC_API_URL": "http://localhost:8010"
       },
       "port": 3010
+    },
+    {
+      "name": "portal",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "apps/portal",
+        "run",
+        "dev"
+      ],
+      "port": 3100
     }
   ]
 }

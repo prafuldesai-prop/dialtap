@@ -21,6 +21,8 @@ Rep laptops (DialTip app) ──audio + call logs──▶  Office PC: API :8000
 The office PC's address may change from day to day. That's fine: if the rep app can't reach the server, it looks for it by the PC's name and then searches the office network, and reconnects by itself. Reps can also click **Server** in the top bar to search or type a new address.
 
 ## On each rep's laptop
+Full one-time checklist for phone calls: [rep-laptop-setup.md](rep-laptop-setup.md). DialTip's **Ready for calls** card on My day checks it.
+
 1. On the laptop, open **http://<office-pc-address>:8000/download** in the browser and run the installer it downloads
    (installs for that Windows user, no admin needed). If Smart App Control blocks it, see the note below.
 2. Pair the rep's phone with the laptop over Bluetooth and set up **Phone Link** with calls allowed.

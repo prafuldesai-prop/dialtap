@@ -112,6 +112,16 @@ fn main() -> anyhow::Result<()> {
                 println!("{db}  {:<8} {}", r.state, r.what);
             }
         }
+        Some("ready") => {
+            let r = dialtip_desktop_lib::readiness::check();
+            println!("{}", if r.ready { "READY for calls" } else { "NOT READY for calls" });
+            for c in &r.checks {
+                println!("  [{}] {}", if c.ok { "ok" } else { "!!" }, c.label);
+                if !c.ok {
+                    if let Some(f) = &c.fix { println!("       fix: {f}"); }
+                }
+            }
+        }
         Some("endpoints") => {
             for e in wasapi::list_endpoints()? {
                 println!("{:<7} {:<5} {:<8} {:<9} {}  [{}]", e.flow, if e.handsfree { "PHONE" } else { "" },
@@ -165,7 +175,7 @@ fn main() -> anyhow::Result<()> {
             handle.stop();
         }
         _ => {
-            eprintln!("usage: dialtip-cli targets | endpoints | capture [--endpoint ID [--bridge] [--phone-out ID]] [--pid N | --name EXE | --system] [--seconds N] [--api URL] [--out DIR]");
+            eprintln!("usage: dialtip-cli targets | endpoints | ready | watch | capture [--endpoint ID [--bridge] [--phone-out ID]] [--pid N | --name EXE | --system] [--seconds N] [--api URL] [--out DIR]");
         }
     }
     Ok(())

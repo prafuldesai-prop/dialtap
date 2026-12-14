@@ -14,6 +14,7 @@ import {
 import { findServer, loadIdentity, probe, saveIdentity, type Health } from "./lib/discover";
 import { ServerDialog } from "./components/ServerDialog";
 import { useUpdates } from "./lib/useUpdates";
+import { useReadiness } from "./lib/useReadiness";
 import { notify } from "./lib/notify";
 import { Setup, type Settings } from "./components/Setup";
 import { LiveCall } from "./components/LiveCall";
@@ -94,6 +95,7 @@ export default function App() {
   const [serverDialog, setServerDialog] = useState<{ lost: boolean } | null>(null);
   const [searching, setSearching] = useState(false);
   const updates = useUpdates(session ? server : null, phase !== "idle");
+  const ready = useReadiness(!!session, phase !== "idle");
   const lastSearch = useRef(0);
 
   const phaseRef = useRef(phase);
@@ -476,6 +478,9 @@ export default function App() {
             onStartJarvis={(l) => startCapture(l, signal.active ? signal : null)}
             onLogManual={(l) => setManualLog({ lead: l })}
             onChanged={changed}
+            readiness={ready.readiness}
+            onFix={ready.fix}
+            onRefreshReady={ready.refresh}
           />
         ) : (
           <main className="home-loading"><p className="muted">{dayError ?? "Loading"}</p></main>

@@ -493,3 +493,19 @@ input[type="datetime-local"], .fu-edit input, .queue-search select {
 }
 .update-banner.failed { color: var(--neg, #b42318); }
 .update-banner button { padding: 6px 12px; }
+
+/* ready for calls */
+.ready-card { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px; margin-bottom: 12px; font-size: 14px; }
+.ready-card.ok { background: color-mix(in srgb, var(--ok, #12805c) 10%, var(--surface)); color: var(--ok, #12805c); }
+.ready-card.ok > span { flex: 1; }
+.ready-card.bad { flex-direction: column; align-items: stretch; background: color-mix(in srgb, var(--neg, #b42318) 8%, var(--surface)); border: 1px solid color-mix(in srgb, var(--neg, #b42318) 30%, transparent); }
+.ready-head { display: flex; align-items: center; gap: 8px; color: var(--neg, #b42318); }
+.ready-head .muted { flex: 1; }
+.ready-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 8px; width: 100%; color: var(--text); }
+.ready-list li { display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; align-items: start; }
+.ready-list li.ok > svg { color: var(--ok, #12805c); }
+.ready-list li.bad > svg { color: var(--neg, #b42318); }
+.small-btn { padding: 4px 10px; font-size: 13px; white-space: nowrap; }
+.dial-warn { margin: 0 0 6px; color: var(--neg, #b42318); font-size: 13px; width: 100%; }
+
+.app-version { margin-left: 6px; padding: 1px 6px; border-radius: 6px; font-size: 11px; font-weight: 500; color: var(--muted); background: var(--surface-2); font-variant-numeric: tabular-nums; }

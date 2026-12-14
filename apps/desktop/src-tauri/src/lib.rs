@@ -2,6 +2,8 @@ pub mod audio;
 #[cfg(windows)]
 pub mod callwatch;
 #[cfg(windows)]
+pub mod readiness;
+#[cfg(windows)]
 pub mod capture;
 #[cfg(windows)]
 pub mod telemetry;
@@ -43,6 +45,23 @@ mod app {
             .spawn()
             .map(|_| ())
             .map_err(|e| format!("could not open the dialer: {e}"))
+    }
+
+    /// "Ready for calls": Bluetooth, phone paired + connected, call audio, Phone Link, no earbuds.
+    #[tauri::command]
+    async fn call_readiness() -> Result<crate::readiness::Readiness, String> {
+        tauri::async_runtime::spawn_blocking(crate::readiness::check).await.map_err(|e| e.to_string())
+    }
+
+    /// Open Phone Link, or Windows' Bluetooth settings, for a readiness fix.
+    #[tauri::command]
+    fn open_fix(what: String) -> Result<(), String> {
+        let target = match what.as_str() {
+            "open_phone_link" => "shell:AppsFolder\\Microsoft.YourPhone_8wekyb3d8bbwe!App",
+            "bluetooth_settings" => "ms-settings:bluetooth",
+            _ => return Err("unknown fix".into()),
+        };
+        std::process::Command::new("explorer.exe").arg(target).spawn().map(|_| ()).map_err(|e| e.to_string())
     }
 
     /// This laptop's IPv4 addresses on the local network (to search for the DialTip server).
@@ -260,7 +279,7 @@ mod app {
             .invoke_handler(tauri::generate_handler![
                 defaults, audio_targets, phone_status, start_capture, stop_capture,
                 call_watch_state, open_tel, focus_window, local_ips,
-                app_version, update_check, update_install
+                app_version, update_check, update_install, call_readiness, open_fix
             ])
             .run(tauri::generate_context!())
             .expect("error while running tauri application");
