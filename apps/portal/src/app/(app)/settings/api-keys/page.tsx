@@ -10,7 +10,7 @@ import { KeyRow } from "./KeyRow";
 export const metadata = { title: "API keys" };
 
 const PROVIDERS = [
-  { provider: "deepgram", label: "Deepgram", purpose: "Live transcription of both sides of every call.", required: true },
+  { provider: "deepgram", label: "Deepgram", purpose: "Live transcription of both sides of every call. Use a key with the Member role.", required: true },
   { provider: "anthropic", label: "Anthropic (Claude)", purpose: "Vani's live call insights, call summaries and project answers.", required: true },
   { provider: "sarvam", label: "Sarvam", purpose: "Optional transcription for Hindi and Hinglish calls.", required: false },
 ];

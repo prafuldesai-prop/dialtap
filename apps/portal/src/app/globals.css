@@ -123,6 +123,18 @@ body { min-height: 100dvh; }
 .title-link:hover { color: var(--jade-11); }
 .audio-row { padding: 12px 18px; border-bottom: 1px solid var(--gray-a3); }
 .audio-row audio { width: 100%; height: 36px; }
+.audio-row.archived { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--gray-11); }
+.audio-row.archived svg { color: var(--jade-11); flex: none; }
+
+/* ---------- storage ---------- */
+.usage-bar { display: flex; gap: 2px; height: 12px; margin-top: 14px; border-radius: 6px; overflow: hidden; background: var(--gray-a3); }
+.usage-bar span { display: block; height: 100%; min-width: 3px; }
+.usage-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 20px; }
+.usage-legend li { display: flex; align-items: center; gap: 8px; }
+.usage-legend i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.storage-alert { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 24px;
+  background: var(--red-a3); border-bottom: 1px solid var(--red-a5); color: var(--red-12); font-size: 14px; }
+.storage-alert a { color: var(--red-12); font-weight: 600; white-space: nowrap; }
 .transcript { list-style: none; margin: 0; padding: 14px 18px 18px; display: grid; gap: 12px; max-height: 70vh; overflow-y: auto; }
 .transcript li { max-width: 82%; padding: 10px 12px; border-radius: 8px; }
 .transcript li p { margin: 0; line-height: 1.5; }

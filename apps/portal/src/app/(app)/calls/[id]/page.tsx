@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, Flex, Text } from "@radix-ui/themes";
-import { ArrowLeft, ChatsCircle, Lightbulb, Sparkle } from "@phosphor-icons/react/dist/ssr";
+import { Archive, ArrowLeft, ChatsCircle, GoogleDriveLogo, Lightbulb, Sparkle } from "@phosphor-icons/react/dist/ssr";
 import { Topbar } from "@/components/Topbar";
 import { displayName, requireMe } from "@/lib/auth";
 import { createAdminClient, createClient } from "@/lib/supabase/server";
@@ -82,6 +82,15 @@ export default async function CallPage({ params }: { params: Promise<{ id: strin
               {words > 0 && <Text size="1" color="gray" className="tabular">Rep spoke {Math.round((talk.rep / words) * 100)}% of the words</Text>}
             </div>
             {audio && <div className="audio-row"><audio controls preload="none" src={audio} aria-label="Call recording" /></div>}
+            {!audio && call.archived_to === "drive" && (
+              <div className="audio-row archived">
+                <GoogleDriveLogo size={16} /> Recording moved to Google Drive.
+                {me.role === "admin" && call.drive_link ? <a href={call.drive_link} target="_blank" rel="noreferrer">Open in Drive</a> : " Ask your admin for it."}
+              </div>
+            )}
+            {!audio && call.archived_to === "zip" && (
+              <div className="audio-row archived"><Archive size={16} /> Recording archived {call.archived_at ? fmtWhen(call.archived_at) : ""} as a ZIP download{me.role === "admin" ? "." : "; ask your admin for it."}</div>
+            )}
             {!lines?.length ? (
               <div className="empty">
                 <ChatsCircle size={26} />

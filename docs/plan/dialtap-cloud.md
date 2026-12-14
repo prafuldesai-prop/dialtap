@@ -40,6 +40,17 @@ Supabase + Vercel. Windows desktop app stays (it is the only way to capture both
 - Recording: one stereo Opus file (left rep, right customer), about 32 kbps, uploaded to the private `recordings` bucket. WAVs stay on the laptop.
 - Updates come from signed releases on the portal's Download page. The office build keeps updating from the office server until cut-over.
 - Not yet tested on a real call: needs the Deepgram and Anthropic keys added in Settings, API keys.
+- The Deepgram key must have the Member role (Default keys can't make the short-lived call keys). Settings, API keys now checks this.
+
+## Phase 6 status (2026-12-14)
+- Settings, Storage (admins): used vs quota (1 GB, set in `app_settings.storage`), split by recordings, documents and installers, with hours of calls left.
+- Alert: at 95% (`alert_percent`) every admin page shows a red banner linking to Storage; from 80% the Storage page shows an amber note.
+- Archive by month:
+  - Download ZIP: built in the browser from signed links, file names like `2026-11-12 1030 Lead - Rep (call 11).ogg`. After download the admin confirms, then the recordings are removed from DialTap.
+  - Move to Google Drive: each file goes to "DialTap recordings/YYYY-MM" in the connected account and is removed from DialTap only after the copy is checked. Call pages link to the Drive file (admins) or say it was archived.
+- Transcripts and Vani notes always stay in DialTap.
+- Google Drive needs a Google Cloud OAuth client (Web application, Drive API on, scope `drive.file`). The Storage page lists the steps and the redirect URI.
+- Tested: usage bar, ZIP (CRC checked, file plays), remove after ZIP, call page note, 95% banner. Not yet tested: Drive (needs the OAuth client).
 
 ## Needed from Praful (accounts; Claude can't create them)
 1. A Supabase project (Mumbai region): project URL, anon key, service-role key placed in `apps/web/.env.local` (typed by you).
