@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AuthAside } from "@/components/AuthAside";
 import { Wordmark } from "@/components/Wordmark";
@@ -12,7 +13,7 @@ export default async function SetupPage() {
   return (
     <main className="auth">
       <section className="auth-form">
-        <div className="auth-top"><Wordmark size={30} /></div>
+        <div className="auth-top"><Link href="/" aria-label="DialTap home" style={{ display: "inline-flex", color: "inherit", textDecoration: "none" }}><Wordmark size={30} /></Link></div>
         <div className="auth-card">
           <h1 className="auth-title">Set up DialTap</h1>
           <p className="auth-sub">Create the first admin account. You can add your sales reps after this.</p>

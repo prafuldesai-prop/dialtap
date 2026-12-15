@@ -5,7 +5,11 @@ import { Theme } from "@radix-ui/themes";
 import "@radix-ui/themes/styles.css";
 import "./globals.css";
 
+// Vercel sets VERCEL_PROJECT_PRODUCTION_URL; it makes link-preview images absolute.
+const site = process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3100";
+
 export const metadata: Metadata = {
+  metadataBase: new URL(site),
   title: { default: "DialTap", template: "%s · DialTap" },
   description: "Sales calling workspace with Vani, the live call assistant.",
 };

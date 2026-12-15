@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AuthAside } from "@/components/AuthAside";
 import { Wordmark } from "@/components/Wordmark";
@@ -15,7 +16,7 @@ export default async function LoginPage() {
   return (
     <main className="auth">
       <section className="auth-form">
-        <div className="auth-top"><Wordmark size={30} /></div>
+        <div className="auth-top"><Link href="/" aria-label="DialTap home" style={{ display: "inline-flex", color: "inherit", textDecoration: "none" }}><Wordmark size={30} /></Link></div>
         <div className="auth-card">
           <h1 className="auth-title">Sign in to DialTap</h1>
           <p className="auth-sub">Use the work email your admin set up for you.</p>
