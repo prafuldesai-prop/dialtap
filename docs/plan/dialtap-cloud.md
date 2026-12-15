@@ -52,6 +52,18 @@ Supabase + Vercel. Windows desktop app stays (it is the only way to capture both
 - Google Drive needs a Google Cloud OAuth client (Web application, Drive API on, scope `drive.file`). The Storage page lists the steps and the redirect URI.
 - Tested: usage bar, ZIP (CRC checked, file plays), remove after ZIP, call page note, 95% banner. Not yet tested: Drive (needs the OAuth client).
 
+## Phase 7 status (2026-12-15)
+- Office data checked: 0 leads, 0 calls, 0 follow-ups; only 3 rep logins and one test call. Nothing to move.
+- Portal accounts exist for Surya Yadav, Ronak Singh and Vishva Patel (Surya and Vishva still on their one-time password).
+- Vani 0.4.2: the installer now removes the office DialTip app as well as DialTap, keeping the shared app data.
+  Tested on the office PC (DialTip 0.2.4 + DialTap 0.3.0 → only Vani 0.4.2 left).
+- 0.4.2 is published on the portal and on the office update feed (`services/api/data/updates`). Office DialTip apps
+  update to Vani at their next start, or show "Restart to update" within 30 minutes; reps then sign in with their portal email.
+- Roll back the office feed: restore `release-0.2.4.json.bak` as `release.json` (only stops further updates;
+  a laptop already on Vani needs DialTip reinstalled by hand).
+- Still to do once all three reps work in Vani: stop the "DialTip server" scheduled task and the servers on 8000/3000,
+  then rename the repo folder.
+
 ## Needed from Praful (accounts; Claude can't create them)
 1. A Supabase project (Mumbai region): project URL, anon key, service-role key placed in `apps/web/.env.local` (typed by you).
 2. Vercel: import the GitHub repo once in the Vercel dashboard (or install the Vercel CLI and sign in here).
