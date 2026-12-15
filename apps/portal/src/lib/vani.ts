@@ -126,3 +126,19 @@ export const clamp = (v: unknown, lo: number, hi: number) => {
   const n = Number(v);
   return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : 0;
 };
+
+/** Vani's read of a call the rep logged by hand: from their answers and notes, not a transcript. */
+export const NOTES_SCHEMA = obj({
+  customer_state: str("One or two sentences: where the customer stands, based only on the rep's notes"),
+  deal_temperature: { type: "string", enum: ["cold", "cool", "warm", "hot"] },
+  buying_signals: list("0-3 short items, each under 10 words"),
+  objections: list("0-3 short open objections or concerns, each under 10 words"),
+  risks: list("0-2 short risks to the deal, each under 10 words"),
+  next_best_action: str("The most useful thing for the rep to do or say on the next contact, under 25 words"),
+  missing: list("0-3 things the rep did not find out and should ask next time, each under 10 words"),
+  chance: { type: "boolean", description: "true if there is a real chance of a sale worth chasing" },
+});
+
+export const NOTES_SYSTEM = `You are Vani, a sales co-pilot. A rep took a sales call outside the recording app and answered a short set of questions about it.
+Read their answers and notes and give an honest read of the deal. There is no transcript: use only what the rep wrote, never invent quotes, prices, dates or promises.
+If the notes are thin, say what is unknown rather than guessing, and list what the rep should find out next time. Always write in English.`;

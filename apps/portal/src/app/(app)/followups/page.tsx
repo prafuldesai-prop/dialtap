@@ -7,6 +7,9 @@ import { displayName, requireMe } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { fmtWhen, startOfTodayIso } from "@/lib/format";
 import { FollowupActions } from "./FollowupActions";
+import { getHours } from "@/lib/hours";
+import { fmtLocal, leadWindow, zoneLabel } from "@/lib/callhours";
+import { WindowNow } from "@/components/LeadTime";
 
 export const metadata = { title: "Follow-ups" };
 const VIEWS = { due: "Due now", upcoming: "Upcoming", done: "Done" } as const;
@@ -18,11 +21,11 @@ export default async function FollowupsPage({ searchParams }: { searchParams: Pr
   const db = await createClient();
   const endToday = new Date(new Date(startOfTodayIso()).getTime() + 86_400_000).toISOString();
   const now = new Date().toISOString();
-  let q = db.from("followups").select("id, due_at, note, source, status, reschedules, done_at, lead:leads(id, name, company, phone), rep:profiles(full_name, email)").limit(200);
+  let q = db.from("followups").select("id, due_at, note, source, status, reschedules, done_at, lead:leads(id, name, company, phone, country, timezone), rep:profiles(full_name, email)").limit(200);
   if (view === "done") q = q.eq("status", "done").order("done_at", { ascending: false });
   else if (view === "upcoming") q = q.eq("status", "open").gte("due_at", endToday).order("due_at");
   else q = q.eq("status", "open").lt("due_at", endToday).order("due_at");
-  const { data } = await q;
+  const [{ data }, hours] = await Promise.all([q, getHours()]);
   const one = <T,>(x: unknown) => (Array.isArray(x) ? x[0] : x) as T | null;
   const rows = data ?? [];
 
@@ -52,17 +55,21 @@ export default async function FollowupsPage({ searchParams }: { searchParams: Pr
               </Table.Header>
               <Table.Body>
                 {rows.map((f) => {
-                  const lead = one<{ id: number; name: string; company: string | null; phone: string | null }>(f.lead);
+                  const lead = one<{ id: number; name: string; company: string | null; phone: string | null; country: string | null; timezone: string | null }>(f.lead);
+                  const win = lead ? leadWindow(lead, hours) : null;
+                  const at = new Date(view === "done" ? f.done_at : f.due_at).getTime();
                   const rep = one<{ full_name: string; email: string }>(f.rep);
                   const overdue = f.status === "open" && f.due_at < now;
                   return (
                     <Table.Row key={f.id} align="center">
                       <Table.Cell>
                         <Text weight="medium" color={overdue ? "red" : undefined} style={{ whiteSpace: "nowrap" }}>{fmtWhen(view === "done" ? f.done_at : f.due_at)}</Text>
+                        {win && view !== "done" && <Text as="div" size="1" color="gray" className="tabular">{fmtLocal(at, win.tz)} {zoneLabel(win.tz, at)} their time</Text>}
                         {f.reschedules > 0 && <Text as="div" size="1" color="gray">moved {f.reschedules}x</Text>}
                       </Table.Cell>
                       <Table.RowHeaderCell>
                         {lead && <Link href={`/leads/${lead.id}`} className="row-link"><Text weight="medium">{lead.name}</Text>{lead.company && <Text as="div" size="1" color="gray">{lead.company}</Text>}</Link>}
+                        {lead && view !== "done" && <div style={{ marginTop: 4 }}><WindowNow lead={lead} hours={hours} /></div>}
                       </Table.RowHeaderCell>
                       <Table.Cell>
                         <Flex direction="column" gap="1">

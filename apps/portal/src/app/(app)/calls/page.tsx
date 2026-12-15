@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { Badge, Flex, Select, Table, Text } from "@radix-ui/themes";
-import { PhoneCall } from "@phosphor-icons/react/dist/ssr";
+import { Badge, Button, Flex, Select, Table, Text } from "@radix-ui/themes";
+import { NotePencil, PhoneCall } from "@phosphor-icons/react/dist/ssr";
 import { PageHeader } from "@/components/PageHeader";
 import { Topbar } from "@/components/Topbar";
 import { displayName, requireMe } from "@/lib/auth";
@@ -32,7 +32,7 @@ export default async function CallsPage({ searchParams }: { searchParams: Promis
     <>
       <Topbar crumb={me.role === "admin" ? "Calls" : "My calls"} />
       <div className="content">
-        <PageHeader title={me.role === "admin" ? "Calls" : "My calls"} sub={`${rows.length} calls, ${connected} connected, in the last ${days === 1 ? "day" : `${days} days`}.`} />
+        <PageHeader title={me.role === "admin" ? "Calls" : "My calls"} sub={`${rows.length} calls, ${connected} connected, in the last ${days === 1 ? "day" : `${days} days`}.`} actions={<Button asChild variant="soft"><Link href="/calls/log"><NotePencil size={16} /> Log an unrecorded call</Link></Button>} />
         <CallsFilter days={days} rep={sp.rep ?? null} reps={(reps.data ?? []).map((r) => ({ id: r.id, name: displayName(r) }))} />
         <section className="panel">
           {!rows.length ? (

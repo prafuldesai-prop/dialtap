@@ -8,10 +8,14 @@ import { displayName, requireMe } from "@/lib/auth";
 import { createAdminClient, createClient } from "@/lib/supabase/server";
 import { fmtWhen, OUTCOME, OUTCOME_COLOR } from "@/lib/format";
 import { NO_APP_REASONS } from "@/lib/crm";
+import { answerRows, type CallAnswers } from "@/lib/callnotes";
+import { RefreshWhile } from "@/components/RefreshWhile";
 
 export const metadata = { title: "Call" };
 
 interface WrapUp { buying_signals?: string[]; objections?: string[]; chance?: boolean; followup_reason?: string | null }
+/** Vani's read of a call logged by hand (calls.ai with source "notes"). */
+interface NotesRead { source: "notes"; pending?: boolean; error?: string; customer_state?: string; deal_temperature?: string; buying_signals?: string[]; objections?: string[]; risks?: string[]; next_best_action?: string; missing?: string[]; chance?: boolean }
 interface Read { customer_state?: string; deal_temperature?: string; next_best_line?: string; coaching?: string; risks?: string[] }
 
 const TEMP_COLOR: Record<string, "red" | "amber" | "blue" | "gray"> = { hot: "red", warm: "amber", cool: "blue", cold: "gray" };
@@ -47,7 +51,9 @@ export default async function CallPage({ params }: { params: Promise<{ id: strin
   const one = <T,>(x: unknown) => (Array.isArray(x) ? x[0] : x) as T | null;
   const lead = one<{ id: number; name: string; company: string | null; phone: string | null }>(call.lead);
   const rep = one<{ id: string; full_name: string; email: string }>(call.rep);
-  const wrap = (call.ai ?? {}) as WrapUp;
+  const notes = (call.ai as NotesRead | null)?.source === "notes" ? (call.ai as NotesRead) : null;
+  const wrap = (notes ? {} : call.ai ?? {}) as WrapUp;
+  const answers = call.answers ? answerRows(call.answers as CallAnswers) : [];
   const read = (reads?.[0]?.data ?? null) as Read | null;
   let audio: string | null = null;
   if (call.recording_path && (me.role === "admin" || rep?.id === me.id)) {
@@ -77,7 +83,7 @@ export default async function CallPage({ params }: { params: Promise<{ id: strin
                 {lead ? <Link href={`/leads/${lead.id}`} className="title-link">{lead.name}</Link> : "Call"}
                 <Badge variant="soft" color={OUTCOME_COLOR[call.outcome] ?? "gray"}>{OUTCOME[call.outcome] ?? call.outcome}</Badge>
                 {call.interest && <Badge variant="soft" color={TEMP_COLOR[call.interest] ?? "gray"}>{call.interest[0].toUpperCase() + call.interest.slice(1)}</Badge>}
-                {wrap.chance && <Badge variant="soft" color="amber"><Flag size={12} weight="fill" /> Real chance</Badge>}
+                {(wrap.chance || notes?.chance) && <Badge variant="soft" color="amber"><Flag size={12} weight="fill" /> Real chance</Badge>}
               </h1>
               <div className="record-meta">
                 <span><CalendarBlank size={15} />{fmtWhen(call.call_at)}</span>
@@ -120,7 +126,26 @@ export default async function CallPage({ params }: { params: Promise<{ id: strin
           </div>
         </section>
 
+        <RefreshWhile active={!!notes?.pending} />
         <div className="grid-main">
+          {call.mode === "manual" ? (
+          <section className="panel">
+            <div className="panel-head">
+              <span className="panel-title">Rep&apos;s notes</span>
+              <Text size="1" color="gray">Not recorded{call.no_app_reason ? `: ${(NO_APP_REASONS[call.no_app_reason] ?? call.no_app_reason).toLowerCase()}` : ""}</Text>
+            </div>
+            <div className="panel-body">
+              {answers.length ? (
+                <dl className="answers">
+                  {answers.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+                  {call.direction && <div><dt>Who called</dt><dd>{call.direction === "incoming" ? "The customer called" : `${repFirst} called`}</dd></div>}
+                </dl>
+              ) : (
+                <Text size="2" color="gray">This call was logged by hand without the question form, so only the summary was saved.</Text>
+              )}
+            </div>
+          </section>
+          ) : (
           <section className="panel">
             <div className="panel-head">
               <span className="panel-title">Transcript</span>
@@ -153,6 +178,7 @@ export default async function CallPage({ params }: { params: Promise<{ id: strin
               </ol>
             )}
           </section>
+          )}
 
           <div className="col">
             <section className="panel">
@@ -171,6 +197,44 @@ export default async function CallPage({ params }: { params: Promise<{ id: strin
                 </Flex>
               </div>
             </section>
+
+            {notes && (
+              <section className="panel">
+                <div className="panel-head">
+                  <Flex align="center" gap="2"><span className="vani-mark" aria-hidden><Sparkle size={13} weight="fill" /></span><span className="panel-title">Vani&apos;s read</span></Flex>
+                  {notes.deal_temperature && <Badge variant="soft" color={TEMP_COLOR[notes.deal_temperature] ?? "gray"}>{notes.deal_temperature[0].toUpperCase() + notes.deal_temperature.slice(1)}</Badge>}
+                </div>
+                <div className="panel-body">
+                  <Flex direction="column" gap="5">
+                    <Text size="1" color="gray">Based on the rep&apos;s notes. There is no recording of this call.</Text>
+                    {notes.pending ? (
+                      <Text size="2" color="gray" role="status">Vani is reading the notes. This takes a few seconds.</Text>
+                    ) : notes.error ? (
+                      <Text size="2" color="gray">{notes.error}</Text>
+                    ) : (
+                      <>
+                        {notes.customer_state && <Text as="p" size="2" style={{ lineHeight: 1.6 }}>{notes.customer_state}</Text>}
+                        <Signals title="Buying signals" items={notes.buying_signals ?? []} tone="good" />
+                        <Signals title="Objections" items={notes.objections ?? []} tone="warn" />
+                        <Signals title="Risks" items={notes.risks ?? []} tone="risk" />
+                        {notes.next_best_action && (
+                          <div className="next-step">
+                            <ArrowBendDownRight size={16} />
+                            <div><div className="section-label" style={{ marginBottom: 2 }}>Next time</div><Text size="2">{notes.next_best_action}</Text></div>
+                          </div>
+                        )}
+                        {!!notes.missing?.length && (
+                          <Flex gap="2" align="start" className="coach">
+                            <Lightbulb size={16} weight="fill" style={{ flexShrink: 0, marginTop: 2 }} />
+                            <div><div className="section-label" style={{ marginBottom: 2, color: "inherit" }}>Find out next time</div><Text size="2">{notes.missing.join(". ")}.</Text></div>
+                          </Flex>
+                        )}
+                      </>
+                    )}
+                  </Flex>
+                </div>
+              </section>
+            )}
 
             {(read || call.coach_note) && (
               <section className="panel">

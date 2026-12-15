@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Avatar, DropdownMenu, Flex, Text } from "@radix-ui/themes";
 import {
-  SquaresFour, AddressBook, UsersThree, Key, UserCircle, SignOut, CaretUpDown, CalendarCheck, PhoneCall, ArrowsClockwise, DownloadSimple, Books, HardDrives,
+  SquaresFour, AddressBook, UsersThree, Key, UserCircle, SignOut, CaretUpDown, CalendarCheck, PhoneCall, ArrowsClockwise, DownloadSimple, Books, HardDrives, Clock,
 } from "@phosphor-icons/react";
 import type { Role } from "@/lib/auth";
 import { Wordmark } from "./Wordmark";
@@ -30,6 +30,7 @@ function items(role: Role, overdue: number): { group: string | null; items: Item
       items: [
         { href: "/team", label: "Team", icon: <UsersThree {...ICON} /> },
         { href: "/settings/followup-rules", label: "Follow-up rules", icon: <ArrowsClockwise {...ICON} /> },
+        { href: "/settings/calling-hours", label: "Calling hours", icon: <Clock {...ICON} /> },
         { href: "/settings/api-keys", label: "API keys", icon: <Key {...ICON} /> },
         { href: "/settings/storage", label: "Storage", icon: <HardDrives {...ICON} /> },
       ],
@@ -43,7 +44,10 @@ export function Sidebar({ role, name, email, initials, signOut, overdue = 0 }: {
   const path = usePathname();
   const groups = items(role, overdue);
   const palette: PaletteItem[] = groups.flatMap((g) => g.items.map((it) => ({ href: it.href, label: it.label, group: g.group ?? "Go to", icon: it.icon })))
-    .concat([{ href: "/account", label: "Account and password", group: "Account", icon: <UserCircle {...ICON} /> }]);
+    .concat([
+      { href: "/calls/log", label: "Log an unrecorded call", group: "Actions", icon: <PhoneCall {...ICON} /> },
+      { href: "/account", label: "Account and password", group: "Account", icon: <UserCircle {...ICON} /> },
+    ]);
   return (
     <aside className="sidebar">
       <Link href="/dashboard" className="sidebar-brand" aria-label="DialTap home"><Wordmark size={28} /></Link>

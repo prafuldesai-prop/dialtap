@@ -1,5 +1,6 @@
 "use client";
 import { submitKeeping } from "@/lib/form";
+import { PlaceFields } from "@/components/PlaceFields";
 import { useActionState, useState, startTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Callout, Dialog, Flex, Grid, Select, TextArea, TextField } from "@radix-ui/themes";
@@ -36,6 +37,7 @@ function AddLeadForm({ reps, onDone }: { reps: Rep[]; onDone: () => void }) {
           <div className="field"><label htmlFor="al-name">Name</label><TextField.Root id="al-name" name="name" required /></div>
           <div className="field"><label htmlFor="al-phone">Phone</label><TextField.Root id="al-phone" name="phone" type="tel" /></div>
           <div className="field"><label htmlFor="al-company">Company</label><TextField.Root id="al-company" name="company" /></div>
+          <PlaceFields idPrefix="al" withZone={false} />
           <div className="field"><label htmlFor="al-city">City</label><TextField.Root id="al-city" name="city" /></div>
           <div className="field"><label htmlFor="al-email">Email</label><TextField.Root id="al-email" name="email" type="email" /></div>
           <div className="field"><label htmlFor="al-source">Source</label><TextField.Root id="al-source" name="source" /></div>

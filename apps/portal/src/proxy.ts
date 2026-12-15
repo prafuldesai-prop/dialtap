@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 
 const PUBLIC = ["/login", "/setup", "/api/desktop/", "/privacy", "/terms"];
 
@@ -17,8 +18,10 @@ export async function proxy(request: NextRequest) {
       },
     },
   });
-  const { data } = await supabase.auth.getClaims();
+  const { data, error } = await supabase.auth.getClaims();
   const path = request.nextUrl.pathname;
+  // A network blip reaching Supabase is not a sign-out: let the page load and try again.
+  if (error && isAuthRetryableFetchError(error)) return response;
   if (!data?.claims && path !== "/" && !PUBLIC.some((p) => path.startsWith(p))) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";

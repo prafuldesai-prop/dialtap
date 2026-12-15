@@ -5,6 +5,7 @@ import { LEAD_STATUS, startOfTodayIso } from "@/lib/format";
 import { callOut, desktopUser, FOLLOWUP_COLS, followupOut, HttpError, LEAD_COLS, leadOut, userOut, type DesktopUser } from "@/lib/desktop";
 import { ask, CALL_SCHEMA, CALL_SYSTEM, clamp, UTTERANCE_SCHEMA, UTTERANCE_SYSTEM, VaniError, WRAPUP_SCHEMA, wrapupSystem } from "@/lib/vani";
 import { searchProject, type Passage } from "@/lib/knowledge";
+import { leadWindow, nextOpen, readHours } from "@/lib/callhours";
 
 export const maxDuration = 60;
 
@@ -66,19 +67,28 @@ export const OPTIONS = () => new NextResponse(null, { status: 204, headers: CORS
 
 // ---- lists ----------------------------------------------------------------------------------
 async function meta(me: DesktopUser) {
-  const { data: users } = await me.db.from("profiles").select("id, full_name, email, role, active").eq("active", true).order("full_name");
+  const [{ data: users }, hours] = await Promise.all([
+    me.db.from("profiles").select("id, full_name, email, role, active").eq("active", true).order("full_name"),
+    callingHours(me),
+  ]);
   return {
     outcomes: Object.fromEntries(Object.entries(OUTCOMES).map(([k, o]) => [k, { label: o.label, connected: o.connected }])),
     lead_statuses: Object.fromEntries(Object.entries(LEAD_STATUS).map(([k, s]) => [k, s.label])),
     no_dialtip_reasons: NO_APP_REASONS,
     users: (users ?? []).map(userOut),
     sources: [],
+    calling_hours: hours,
   };
 }
 
 async function rules(me: DesktopUser): Promise<FollowupRules> {
   const { data } = await me.db.from("app_settings").select("value").eq("key", "followup_rules").single();
   return { ...DEFAULT_RULES, ...((data?.value as Partial<FollowupRules>) ?? {}) };
+}
+
+async function callingHours(me: DesktopUser) {
+  const { data } = await me.db.from("app_settings").select("value").eq("key", "calling_hours").maybeSingle();
+  return readHours(data?.value);
 }
 
 /** Leads with their next open follow-up and call count. */
@@ -255,11 +265,15 @@ async function logCall(me: DesktopUser, body: Body) {
   const next_step = clean(body.next_step, 500);
   const flagged = !!body.flagged;
   const ai = body.ai && typeof body.ai === "object" ? body.ai : null;
+  const win = leadWindow(lead, await callingHours(me));
+  let followupAt = typeof body.followup_at === "number" ? body.followup_at * 1000 : null;
+  // A time Vani suggested (not one the rep picked) moves into the lead's calling hours.
+  if (followupAt && win && body.followup_source === "ai") followupAt = nextOpen(win, followupAt);
   const result = applyCallRules(lead, {
     outcome, interest, ai_interest: ai?.interest ?? null, flagged, next_step,
-    followup_at: typeof body.followup_at === "number" ? body.followup_at * 1000 : null,
+    followup_at: followupAt,
     followup_note: clean(body.followup_note, 500),
-  }, await rules(me), now);
+  }, await rules(me), now, win);
 
   const { data: call, error } = await me.db.from("calls").insert({
     lead_id: lead.id, rep_id: me.id, mode: rec ? "dialtap" : "manual",

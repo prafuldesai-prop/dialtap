@@ -1,3 +1,5 @@
+import { nextDayAt, nextOpen, type Window } from "./callhours";
+
 // Shared CRM vocabulary and the follow-up rules (same rules as the office system, numbers set by the admin).
 
 export const CLOSED_STATUSES = ["won", "lost", "invalid", "dnc"] as const;
@@ -83,12 +85,16 @@ export interface CallInput {
   followup_note?: string | null;
 }
 
-/** What a logged call does to the lead and its next follow-up. Pure: the caller writes the result. */
+/**
+ * What a logged call does to the lead and its next follow-up. Pure: the caller writes the result.
+ * Given the lead's calling window, automatic follow-ups land inside it (their local time) instead of office hours.
+ */
 export function applyCallRules(
   lead: { status: string; attempts: number },
   call: CallInput,
   rules: FollowupRules,
   now = Date.now(),
+  win: Window | null = null,
 ): {
   status: string;
   attempts: number;
@@ -106,7 +112,7 @@ export function applyCallRules(
     if (attempts >= rules.max_retries) return { status, attempts, followup: null };
     return {
       status, attempts,
-      followup: { due_at: retrySlot(now, rules), source: "retry", note: typedNote ?? `Try ${attempts + 1} of ${rules.max_retries}: ${o.label.toLowerCase()} last time` },
+      followup: { due_at: win ? nextOpen(win, now + rules.retry_after_hours * 3600_000) : retrySlot(now, rules), source: "retry", note: typedNote ?? `Try ${attempts + 1} of ${rules.max_retries}: ${o.label.toLowerCase()} last time` },
     };
   }
   let reason: string | null = null;
@@ -118,6 +124,6 @@ export function applyCallRules(
   if (!reason) return { status, attempts, followup: null };
   return {
     status, attempts,
-    followup: { due_at: nextWorkingSlot(now, rules.followup_hour, rules), source, note: typedNote ?? (call.next_step?.trim() || `Follow up: ${reason}`) },
+    followup: { due_at: win ? nextDayAt(win, now, rules.followup_hour * 60) : nextWorkingSlot(now, rules.followup_hour, rules), source, note: typedNote ?? (call.next_step?.trim() || `Follow up: ${reason}`) },
   };
 }

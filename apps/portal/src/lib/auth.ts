@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { redirect } from "next/navigation";
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { createClient } from "./supabase/server";
 
 export type Role = "admin" | "rep";
@@ -16,7 +17,9 @@ export interface Me {
 /** The signed-in person's profile, or null. Cached per request. */
 export const getMe = cache(async (): Promise<Me | null> => {
   const supabase = await createClient();
-  const { data: auth } = await supabase.auth.getUser();
+  const { data: auth, error } = await supabase.auth.getUser();
+  // Supabase unreachable: show an error the person can retry, never the sign-in page.
+  if (error && isAuthRetryableFetchError(error)) throw new Error("Could not reach the sign-in service. Try again in a moment.");
   if (!auth.user) return null;
   const { data } = await supabase
     .from("profiles")

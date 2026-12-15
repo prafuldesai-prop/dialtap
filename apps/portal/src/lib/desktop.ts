@@ -1,5 +1,5 @@
 import "server-only";
-import { createClient as createPlainClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient as createPlainClient, isAuthRetryableFetchError, type SupabaseClient } from "@supabase/supabase-js";
 import type { Role } from "./auth";
 
 /** API for the DialTap desktop app. The app signs in to Supabase itself and sends its access token. */
@@ -26,7 +26,9 @@ export async function desktopUser(req: Request): Promise<DesktopUser> {
     auth: { persistSession: false, autoRefreshToken: false },
     global: { headers: { Authorization: `Bearer ${token}` } },
   });
-  const { data: auth } = await db.auth.getUser(token);
+  const { data: auth, error } = await db.auth.getUser(token);
+  // 503, not 401: the app must not sign the rep out because Supabase was briefly unreachable.
+  if (error && isAuthRetryableFetchError(error)) throw new HttpError(503, "Could not reach the sign-in service. Try again in a moment.");
   if (!auth.user) throw new HttpError(401, "Your session has ended. Sign in again.");
   const { data: p } = await db.from("profiles").select("id, email, full_name, role, active").eq("id", auth.user.id).single();
   if (!p || !p.active) throw new HttpError(403, "This account is switched off. Ask your admin.");
@@ -46,7 +48,7 @@ type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-exp
 
 export function leadOut(l: Row, extra: { next_followup_at?: string | null; call_count?: number } = {}) {
   return {
-    id: l.id, name: l.name, phone: l.phone, company: l.company, email: l.email, city: l.city, source: l.source,
+    id: l.id, name: l.name, phone: l.phone, company: l.company, email: l.email, city: l.city, country: l.country ?? null, timezone: l.timezone ?? null, source: l.source,
     notes: l.notes, extra: l.extra ?? {}, owner_id: l.owner_id, owner_name: name(l.owner), project_id: l.project_id ?? null,
     project_name: l.project?.name ?? null,
     status: l.status, temperature: l.temperature, flagged: l.flagged ? 1 : 0, attempts: l.attempts,
@@ -73,8 +75,9 @@ export function followupOut(f: Row) {
     status: f.status, reschedules: f.reschedules,
     lead_name: l.name, lead_company: l.company ?? null, lead_phone: l.phone ?? null, lead_status: l.status,
     lead_temperature: l.temperature ?? null, lead_flagged: l.flagged ? 1 : 0, lead_last_summary: l.last_summary ?? null,
+    lead_country: l.country ?? null, lead_timezone: l.timezone ?? null,
   };
 }
 
 export const LEAD_COLS = "*, owner:profiles!leads_owner_id_fkey(full_name, email), project:projects(name)";
-export const FOLLOWUP_COLS = "*, lead:leads(name, company, phone, status, temperature, flagged, last_summary)";
+export const FOLLOWUP_COLS = "*, lead:leads(name, company, phone, status, temperature, flagged, last_summary, country, timezone)";

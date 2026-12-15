@@ -12,7 +12,7 @@ export async function signIn(_: FormState, form: FormData): Promise<FormState> {
   if (error || !data.user) return { error: "That email and password don't match an account." };
   const { data: profile } = await supabase.from("profiles").select("active").eq("id", data.user.id).single();
   if (!profile?.active) {
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: "local" });
     return { error: "This account is switched off. Ask your admin." };
   }
   redirect("/dashboard");
@@ -20,6 +20,6 @@ export async function signIn(_: FormState, form: FormData): Promise<FormState> {
 
 export async function signOut() {
   const supabase = await createClient();
-  await supabase.auth.signOut();
+  await supabase.auth.signOut({ scope: "local" });
   redirect("/login");
 }

@@ -5,17 +5,18 @@ import { useEffect, useState, useTransition } from "react";
 import { AlertDialog, Badge, Button, Callout, Checkbox, Flex, Popover, Select, Table, Text, TextField } from "@radix-ui/themes";
 import { AddressBook, Books, Flag, MagnifyingGlass, UserSwitch, WarningCircle } from "@phosphor-icons/react";
 import { fmtWhen, LEAD_STATUS } from "@/lib/format";
+import { leadWindow, windowState, zoneLabel, type CallingHours } from "@/lib/callhours";
 import { assignLeads, deleteLeads, setLeadsProject } from "./actions";
 import { Person } from "@/components/Person";
 
 export interface Rep { id: string; name: string }
 export interface ProjectOpt { id: string; name: string }
 export interface LeadRow {
-  id: number; name: string; company: string | null; phone: string | null; city: string | null; status: string;
+  id: number; name: string; company: string | null; phone: string | null; city: string | null; country: string | null; timezone: string | null; status: string;
   temperature: string | null; flagged: boolean; last_contact_at: string | null; owner_id: string | null;
 }
 
-export function LeadsFilters({ isAdmin, reps, projects }: { isAdmin: boolean; reps: Rep[]; projects: ProjectOpt[] }) {
+export function LeadsFilters({ isAdmin, reps, projects, countries }: { isAdmin: boolean; reps: Rep[]; projects: ProjectOpt[]; countries: string[] }) {
   const router = useRouter();
   const path = usePathname();
   const sp = useSearchParams();
@@ -33,7 +34,7 @@ export function LeadsFilters({ isAdmin, reps, projects }: { isAdmin: boolean; re
   }, [q]);
   return (
     <Flex gap="2" mb="3" wrap="wrap">
-      <TextField.Root placeholder="Search name, company, phone, city" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: 1, minWidth: 240, maxWidth: 420 }} aria-label="Search leads">
+      <TextField.Root placeholder="Search name, company, phone, place" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: 1, minWidth: 240, maxWidth: 420 }} aria-label="Search leads">
         <TextField.Slot><MagnifyingGlass size={16} /></TextField.Slot>
       </TextField.Root>
       <Select.Root value={sp.get("status") ?? "all"} onValueChange={(v) => set("status", v === "all" ? null : v)}>
@@ -43,6 +44,24 @@ export function LeadsFilters({ isAdmin, reps, projects }: { isAdmin: boolean; re
           {Object.entries(LEAD_STATUS).map(([k, v]) => <Select.Item key={k} value={k}>{v.label}</Select.Item>)}
         </Select.Content>
       </Select.Root>
+      <Select.Root value={sp.get("when") ?? "all"} onValueChange={(v) => set("when", v === "all" ? null : v)}>
+        <Select.Trigger aria-label="Calling hours" />
+        <Select.Content>
+          <Select.Item value="all">Any time</Select.Item>
+          <Select.Item value="open">Callable now</Select.Item>
+        </Select.Content>
+      </Select.Root>
+      {countries.length > 0 && (
+        <Select.Root value={sp.get("country") ?? "all"} onValueChange={(v) => set("country", v === "all" ? null : v)}>
+          <Select.Trigger aria-label="Country" />
+          <Select.Content>
+            <Select.Item value="all">Any country</Select.Item>
+            <Select.Item value="none">No country</Select.Item>
+            <Select.Separator />
+            {countries.map((c) => <Select.Item key={c} value={c}>{c}</Select.Item>)}
+          </Select.Content>
+        </Select.Root>
+      )}
       {projects.length > 0 && (
         <Select.Root value={sp.get("project") ?? "all"} onValueChange={(v) => set("project", v === "all" ? null : v)}>
           <Select.Trigger aria-label="Project" />
@@ -121,7 +140,32 @@ function ProjectPopover({ projects, onSet, busy }: { projects: ProjectOpt[]; onS
   );
 }
 
-export function LeadsTable({ leads, reps, projects, isAdmin, filtered }: { leads: LeadRow[]; reps: Rep[]; projects: ProjectOpt[]; isAdmin: boolean; filtered: boolean }) {
+/** Their local time and whether the calling window is open. Rendered on the client clock. */
+export function WindowBadge({ lead, hours, now }: { lead: { country: string | null; timezone: string | null }; hours: CallingHours; now: number }) {
+  const w = leadWindow(lead, hours);
+  if (!w) return <Text size="1" color="gray">No country</Text>;
+  const s = windowState(w, now);
+  return (
+    <Flex direction="column" gap="1" align="start" suppressHydrationWarning>
+      <Text size="2" className="tabular" suppressHydrationWarning>{s.localTime} <Text size="1" color="gray">{zoneLabel(w.tz, now)}</Text></Text>
+      <Badge size="1" variant="soft" color={s.open ? "jade" : "gray"} suppressHydrationWarning>{s.label}</Badge>
+    </Flex>
+  );
+}
+
+function useNow(step = 30_000) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), step); return () => clearInterval(t); }, [step]);
+  return now;
+}
+
+export function LeadsTable({ leads: rows, reps, projects, isAdmin, filtered, hours }: { leads: LeadRow[]; reps: Rep[]; projects: ProjectOpt[]; isAdmin: boolean; filtered: boolean; hours: CallingHours }) {
+  const now = useNow();
+  // Leads that can be called right now come first; the rest keep their order.
+  const leads = [...rows].map((l, i) => {
+    const w = leadWindow(l, hours);
+    return { l, i, rank: !w ? 1 : windowState(w, now).open ? 0 : 2 };
+  }).sort((a, b) => a.rank - b.rank || a.i - b.i).map((x) => x.l);
   const [sel, setSel] = useState<number[]>([]);
   const [msg, setMsg] = useState<{ ok?: string; error?: string } | null>(null);
   const [busy, start] = useTransition();
@@ -161,12 +205,13 @@ export function LeadsTable({ leads, reps, projects, isAdmin, filtered }: { leads
         </Flex>
       )}
       <section className="panel" aria-busy={busy}>
-        <Table.Root size="2">
+        <Table.Root size="2" className="leads-table">
           <Table.Header>
             <Table.Row>
               {isAdmin && <Table.ColumnHeaderCell width="40px"><Checkbox aria-label="Select all on this page" checked={all} onCheckedChange={(c) => setSel(c ? leads.map((l) => l.id) : [])} /></Table.ColumnHeaderCell>}
               <Table.ColumnHeaderCell>Lead</Table.ColumnHeaderCell>
               <Table.ColumnHeaderCell>Phone</Table.ColumnHeaderCell>
+              <Table.ColumnHeaderCell>Their time</Table.ColumnHeaderCell>
               <Table.ColumnHeaderCell>Status</Table.ColumnHeaderCell>
               {isAdmin && <Table.ColumnHeaderCell>Owner</Table.ColumnHeaderCell>}
               <Table.ColumnHeaderCell>Last contact</Table.ColumnHeaderCell>
@@ -185,10 +230,11 @@ export function LeadsTable({ leads, reps, projects, isAdmin, filtered }: { leads
                         {l.flagged && <Flag size={14} weight="fill" color="var(--amber-10)" aria-label="Flagged" />}
                         {l.temperature === "hot" && <Badge color="red" variant="soft" size="1">Hot</Badge>}
                       </Flex>
-                      {(l.company || l.city) && <Text as="div" size="1" color="gray">{[l.company, l.city].filter(Boolean).join(", ")}</Text>}
+                      {(l.company || l.city || l.country) && <Text as="div" size="1" color="gray">{[l.company, l.city, l.country].filter(Boolean).join(", ")}</Text>}
                     </Link>
                   </Table.RowHeaderCell>
-                  <Table.Cell><Text className="tabular">{l.phone ?? "-"}</Text></Table.Cell>
+                  <Table.Cell><Text className="tabular" style={{ whiteSpace: "nowrap" }}>{l.phone ?? "-"}</Text></Table.Cell>
+                  <Table.Cell><WindowBadge lead={l} hours={hours} now={now} /></Table.Cell>
                   <Table.Cell><Badge color={s.color} variant="soft">{s.label}</Badge></Table.Cell>
                   {isAdmin && <Table.Cell>{l.owner_id ? <Person name={repName.get(l.owner_id) ?? "Switched-off user"} /> : <Text color="gray">Unassigned</Text>}</Table.Cell>}
                   <Table.Cell><Text color="gray">{fmtWhen(l.last_contact_at)}</Text></Table.Cell>

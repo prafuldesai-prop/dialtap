@@ -2,10 +2,20 @@
 import { revalidatePath } from "next/cache";
 import { requireAdmin, requireMe } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { applyCallRules, DEFAULT_RULES, normPhone, NOT_CONNECTED, OUTCOMES, type FollowupRules } from "@/lib/crm";
+import { normPhone } from "@/lib/crm";
 import type { FormState } from "@/lib/form";
+import { isKnownCountry, normCountry, normZone, regionZone } from "@/lib/callhours";
 
-export type LeadField = "name" | "phone" | "company" | "email" | "city" | "source" | "notes";
+export type LeadField = "name" | "phone" | "company" | "email" | "country" | "state" | "timezone" | "city" | "source" | "notes";
+
+/** Country and own time zone for a lead, from list cells. A country typed into the city cell moves across. */
+function place(f: { country?: string | null; state?: string | null; timezone?: string | null; city?: string | null }) {
+  let country = normCountry(f.country);
+  let city = clean(f.city, 100);
+  if (!country && city && isKnownCountry(normCountry(city))) { country = normCountry(city); city = null; }
+  const timezone = normZone(f.timezone) ?? regionZone(f.state, country);
+  return { country: country ? country.slice(0, 80) : null, city, timezone };
+}
 export interface ImportRow { fields: Partial<Record<LeadField, string>>; extra: Record<string, string> }
 export interface ImportResult { added: number; duplicates: number; skipped: number; error?: string }
 
@@ -14,11 +24,6 @@ const clean = (v: unknown, max = 500) => {
   const s = String(v ?? "").trim();
   return s ? s.slice(0, max) : null;
 };
-
-async function rules(): Promise<FollowupRules> {
-  const { data } = await (await createClient()).from("app_settings").select("value").eq("key", "followup_rules").single();
-  return { ...DEFAULT_RULES, ...((data?.value as Partial<FollowupRules>) ?? {}) };
-}
 
 /** Import one chunk of rows. `assignTo` holds rep ids: one = all to that rep, several = round-robin from `offset`. */
 export async function importLeads(rows: ImportRow[], opts: { source: string | null; assignTo: string[]; offset: number; projectId?: string | null }): Promise<ImportResult> {
@@ -42,9 +47,11 @@ export async function importLeads(rows: ImportRow[], opts: { source: string | nu
     const owner: string | null = opts.assignTo.length ? opts.assignTo[(opts.offset + insert.length) % opts.assignTo.length] : null;
     insert.push({
       name: name ?? phone!, phone, phone_norm: pn,
-      company: clean(r.fields.company, 200), email: clean(r.fields.email, 200), city: clean(r.fields.city, 100),
+      company: clean(r.fields.company, 200), email: clean(r.fields.email, 200), ...place(r.fields),
       source: clean(r.fields.source, 100) ?? clean(opts.source, 100), notes: clean(r.fields.notes, 2000),
-      extra: r.extra ?? {}, owner_id: owner, status: "new", project_id: opts.projectId || null,
+      extra: { ...(r.extra ?? {}), ...(r.fields.state?.trim() ? { State: r.fields.state.trim() } : {}),
+        ...(r.fields.timezone?.trim() && !normZone(r.fields.timezone) ? { "Time zone": r.fields.timezone.trim() } : {}) },
+      owner_id: owner, status: "new", project_id: opts.projectId || null,
     });
   }
   if (insert.length) {
@@ -70,7 +77,8 @@ export async function addLead(_: FormState, form: FormData): Promise<FormState> 
   const owner = clean(form.get("owner_id"));
   const { error } = await db.from("leads").insert({
     name, phone, phone_norm: pn, company: clean(form.get("company"), 200), email: clean(form.get("email"), 200),
-    city: clean(form.get("city"), 100), source: clean(form.get("source"), 100), notes: clean(form.get("notes"), 2000),
+    ...place({ country: clean(form.get("country")), city: clean(form.get("city")), timezone: clean(form.get("timezone")) }),
+    source: clean(form.get("source"), 100), notes: clean(form.get("notes"), 2000),
     owner_id: owner && owner !== "none" ? owner : null,
   });
   if (error) return { error: error.message };
@@ -115,7 +123,9 @@ export async function updateLead(leadId: number, _: FormState, form: FormData): 
   const db = await createClient();
   const fields: Record<string, unknown> = {
     name: clean(form.get("name"), 200), phone: clean(form.get("phone"), 40), company: clean(form.get("company"), 200),
-    email: clean(form.get("email"), 200), city: clean(form.get("city"), 100), notes: clean(form.get("notes"), 2000),
+    email: clean(form.get("email"), 200), notes: clean(form.get("notes"), 2000), city: clean(form.get("city"), 100),
+    // Country and zone only when the form has them, so an older form cannot wipe them.
+    ...(form.has("country") ? place({ country: clean(form.get("country")), city: clean(form.get("city")), timezone: clean(form.get("timezone")) }) : {}),
     updated_at: new Date().toISOString(),
   };
   if (!fields.name) return { error: "The lead needs a name." };
@@ -143,55 +153,6 @@ export async function updateLead(leadId: number, _: FormState, form: FormData): 
   if (error) return { error: error.message };
   revalidatePath(`/leads/${leadId}`);
   return { ok: "Saved." };
-}
-
-/** A call logged by hand (without the desktop app). Applies the follow-up rules. */
-export async function logManualCall(leadId: number, _: FormState, form: FormData): Promise<FormState> {
-  const me = await requireMe();
-  const db = await createClient();
-  const outcome = String(form.get("outcome") ?? "");
-  if (!OUTCOMES[outcome]) return { error: "Choose what happened on the call." };
-  const reason = clean(form.get("no_app_reason"));
-  if (!reason && !(NOT_CONNECTED as readonly string[]).includes(outcome)) return { error: "Say why the call wasn't taken in DialTap." };
-  const { data: lead } = await db.from("leads").select("id, status, attempts, owner_id").eq("id", leadId).single();
-  if (!lead) return { error: "Lead not found." };
-  if (lead.owner_id !== me.id) return { error: "Only the lead's owner can log calls on it." };
-  const interestRaw = String(form.get("interest") ?? "");
-  const interest = ["hot", "warm", "cold"].includes(interestRaw) ? (interestRaw as "hot" | "warm" | "cold") : null;
-  const flagged = form.get("flagged") === "on";
-  const followupLocal = clean(form.get("followup_at"));
-  const followup_at = followupLocal ? new Date(`${followupLocal}:00+05:30`).getTime() : null;
-  const summary = clean(form.get("summary"), 2000);
-  const next_step = clean(form.get("next_step"), 500);
-
-  const now = Date.now();
-  const result = applyCallRules(lead, { outcome, interest, flagged, next_step, followup_at, followup_note: clean(form.get("followup_note"), 500) }, await rules(), now);
-  const { data: call, error } = await db.from("calls").insert({
-    lead_id: leadId, rep_id: me.id, mode: "manual", outcome, connected: OUTCOMES[outcome].connected,
-    interest, summary, next_step, flagged, no_app_reason: reason,
-    duration_s: Number(form.get("duration_min") || 0) * 60 || null,
-  }).select("id").single();
-  if (error || !call) return { error: error?.message ?? "Could not log the call." };
-  const nowIso = new Date(now).toISOString();
-  await db.from("followups").update({ status: "done", done_at: nowIso, done_call_id: call.id }).eq("lead_id", leadId).eq("status", "open");
-  const closed = ["won", "lost", "invalid", "dnc"].includes(result.status);
-  await db.from("leads").update({
-    status: result.status, attempts: result.attempts, last_contact_at: nowIso, last_outcome: outcome, updated_at: nowIso,
-    ...(interest ? { temperature: interest } : {}),
-    ...(OUTCOMES[outcome].connected && summary ? { last_summary: summary.slice(0, 500) } : {}),
-    ...(flagged && !closed ? { flagged: true } : {}),
-    ...(closed ? { flagged: false } : {}),
-  }).eq("id", leadId);
-  if (result.followup) {
-    await db.from("followups").insert({
-      lead_id: leadId, rep_id: lead.owner_id ?? me.id, due_at: new Date(result.followup.due_at).toISOString(),
-      note: result.followup.note, source: result.followup.source, created_by_call: call.id,
-    });
-  }
-  revalidatePath(`/leads/${leadId}`);
-  revalidatePath("/followups");
-  const when = result.followup ? new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(result.followup.due_at) : null;
-  return { ok: when ? `Call logged. Next follow-up: ${when}.` : "Call logged." };
 }
 
 export async function addFollowup(leadId: number, _: FormState, form: FormData): Promise<FormState> {

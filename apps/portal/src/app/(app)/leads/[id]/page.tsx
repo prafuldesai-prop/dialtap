@@ -1,13 +1,15 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, DataList, Flex, Text } from "@radix-ui/themes";
-import { ArrowBendDownRight, ArrowLeft, Books, Buildings, CalendarCheck, ClockCounterClockwise, EnvelopeSimple, Flag, MapPin, NotePencil, Phone, PhoneCall, PhoneIncoming, PhoneX, UserCircle } from "@phosphor-icons/react/dist/ssr";
+import { ArrowBendDownRight, ArrowLeft, Books, Buildings, CalendarCheck, ClockCounterClockwise, EnvelopeSimple, Flag, MapPin, NotePencil, PhoneCall, Clock, PhoneIncoming, PhoneX, UserCircle } from "@phosphor-icons/react/dist/ssr";
 import { Person } from "@/components/Person";
 import { Topbar } from "@/components/Topbar";
 import { displayName, requireMe } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { fmtWhen, LEAD_STATUS, OUTCOME, OUTCOME_COLOR } from "@/lib/format";
 import { NO_APP_REASONS } from "@/lib/crm";
+import { getHours } from "@/lib/hours";
+import { CallButton, TheirTime } from "@/components/LeadTime";
 import { EditLead, FollowupList, LogCall, AddFollowup } from "./LeadClient";
 
 export const metadata = { title: "Lead" };
@@ -17,12 +19,13 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
   const id = Number((await params).id);
   if (!Number.isFinite(id)) notFound();
   const db = await createClient();
-  const [{ data: lead }, { data: calls }, { data: followups }, reps, { data: projects }] = await Promise.all([
+  const [{ data: lead }, { data: calls }, { data: followups }, reps, { data: projects }, hours] = await Promise.all([
     db.from("leads").select("*, owner:profiles(id, full_name, email), project:projects(name)").eq("id", id).maybeSingle(),
     db.from("calls").select("id, outcome, connected, interest, summary, next_step, mode, no_app_reason, duration_s, call_at, rep:profiles(full_name, email)").eq("lead_id", id).order("call_at", { ascending: false }).limit(50),
     db.from("followups").select("id, due_at, note, source, status, reschedules").eq("lead_id", id).order("due_at", { ascending: false }).limit(30),
     me.role === "admin" ? db.from("profiles").select("id, full_name, email").eq("active", true).order("full_name") : Promise.resolve({ data: [] }),
     db.from("projects").select("id, name").order("name"),
+    getHours(),
   ]);
   if (!lead) notFound();
   const one = <T,>(x: T | T[] | null) => (Array.isArray(x) ? x[0] : x) ?? null;
@@ -37,7 +40,6 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
   const nextUp = [...open].sort((a, b) => a.due_at.localeCompare(b.due_at))[0] ?? null;
   const lastCall = calls?.[0] ?? null;
   const initials = lead.name.split(/\s+/).filter(Boolean).slice(0, 2).map((p: string) => p[0]).join("").toUpperCase();
-  const tel = lead.phone ? `tel:${lead.phone.replace(/[^\d+]/g, "")}` : null;
 
   return (
     <>
@@ -56,15 +58,15 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
               </h1>
               <div className="record-meta">
                 {lead.company && <span><Buildings size={15} />{lead.company}</span>}
-                {lead.city && <span><MapPin size={15} />{lead.city}</span>}
+                {(lead.city || lead.country) && <span><MapPin size={15} />{[lead.city, lead.country].filter(Boolean).join(", ")}</span>}
                 {lead.email && <a href={`mailto:${lead.email}`}><EnvelopeSimple size={15} />{lead.email}</a>}
                 {project && lead.project_id && <Link href={`/projects/${lead.project_id}`}><Books size={15} />{project.name}</Link>}
               </div>
             </div>
           </div>
-          {tel && (
+          {lead.phone && (
             <div className="record-actions">
-              <a className="phone-chip tabular" href={tel}><Phone size={16} weight="fill" /> {lead.phone}</a>
+              <CallButton phone={lead.phone} lead={lead} hours={hours} />
             </div>
           )}
         </header>
@@ -75,8 +77,8 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
             <div className="fact-value">{owner ? <Person name={displayName(owner)} /> : <span className="muted">Unassigned</span>}</div>
           </div>
           <div className="fact">
-            <div className="fact-label"><PhoneCall size={14} /> Calls</div>
-            <div className="fact-value tabular">{calls?.length ?? 0}</div>
+            <div className="fact-label"><Clock size={14} /> Their time</div>
+            <TheirTime lead={lead} hours={hours} />
           </div>
           <div className="fact">
             <div className="fact-label"><ClockCounterClockwise size={14} /> Last call</div>

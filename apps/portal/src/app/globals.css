@@ -513,3 +513,19 @@ a.act-body:hover { background: var(--gray-a2); }
 }
 .dark .lp-shot { box-shadow: 0 24px 60px -24px rgba(0, 0, 0, .7); }
 .dark .lp-btn-primary { background: var(--accent-9); }
+.phone-chip.closed { background: var(--gray-3); color: var(--gray-12); border: 1px solid var(--line); cursor: pointer; font: inherit; font-weight: 500; font-size: 15px; }
+.phone-chip.closed:hover { background: var(--gray-4); }
+.field-label { font-size: 13px; font-weight: 500; color: var(--gray-12); }
+.pick-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 420px; overflow-y: auto; }
+.pick-list a { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 8px; color: inherit; text-decoration: none; }
+.pick-list a:hover { background: var(--gray-a3); }
+.pick-list a:focus-visible { outline: 2px solid var(--accent-8); outline-offset: -2px; }
+.pick-list svg { color: var(--gray-9); flex-shrink: 0; }
+.answers { margin: 0; display: grid; grid-template-columns: minmax(140px, 200px) 1fr; }
+.answers > div { display: contents; }
+.answers dt { padding: 10px 12px 10px 0; font-size: 13px; color: var(--gray-11); border-top: 1px solid var(--line-soft); }
+.answers dd { margin: 0; padding: 10px 0; font-size: 14px; color: var(--gray-12); border-top: 1px solid var(--line-soft); white-space: pre-wrap; }
+.answers > div:first-child dt, .answers > div:first-child dd { border-top: 0; padding-top: 0; }
+@media (max-width: 640px) { .answers { grid-template-columns: 1fr; } .answers dd { border-top: 0; padding-top: 0; } }
+.leads-table table { min-width: 760px; }
+.hours-table table { min-width: 940px; }
