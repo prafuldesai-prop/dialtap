@@ -61,8 +61,12 @@ Supabase + Vercel. Windows desktop app stays (it is the only way to capture both
   update to Vani at their next start, or show "Restart to update" within 30 minutes; reps then sign in with their portal email.
 - Roll back the office feed: restore `release-0.2.4.json.bak` as `release.json` (only stops further updates;
   a laptop already on Vani needs DialTip reinstalled by hand).
-- Still to do once all three reps work in Vani: stop the "DialTip server" scheduled task and the servers on 8000/3000,
-  then rename the repo folder.
+- 2026-12-15: office server switched off on Praful's instruction. The "DialTip server" task is disabled and the
+  API (8000) and dashboard (3000) are stopped. At that time the portal showed no Vani sign-in yet for any rep and the
+  office log showed no rep download of Vani, so a rep still on DialTip has no server: install Vani from the portal's
+  Download page. To bring the office server back: `Enable-ScheduledTask -TaskName "DialTip server"`, then
+  `Start-ScheduledTask -TaskName "DialTip server"`.
+- Still to do: rename the repo folder (allowed now that the office server is off).
 
 ## Needed from Praful (accounts; Claude can't create them)
 1. A Supabase project (Mumbai region): project URL, anon key, service-role key placed in `apps/web/.env.local` (typed by you).
