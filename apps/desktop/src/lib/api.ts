@@ -1,5 +1,5 @@
 /** Client for the DialTap portal API (/api/desktop). Sign-in is Supabase; see cloud.ts. */
-import { accessToken, PORTAL } from "./cloud";
+import { accessToken, OfflineError, PORTAL, refreshedToken } from "./cloud";
 
 export interface User { id: string; name: string; username: string; role: "admin" | "rep"; active: number }
 export interface Session { user: User }
@@ -13,6 +13,9 @@ export interface Lead {
   company: string | null;
   email: string | null;
   city: string | null;
+  country?: string | null;
+  /** The lead's own IANA zone, when it differs from its country's. */
+  timezone?: string | null;
   source: string | null;
   notes: string | null;
   extra: Record<string, string>;
@@ -70,6 +73,8 @@ export interface Followup {
   lead_temperature?: Interest | null;
   lead_flagged?: number;
   lead_last_summary?: string | null;
+  lead_country?: string | null;
+  lead_timezone?: string | null;
 }
 
 export interface LeadDetail extends Lead { calls: Call[]; followups: Followup[] }
@@ -95,6 +100,8 @@ export interface Meta {
   outcomes: Record<string, { label: string; connected: boolean }>;
   lead_statuses: Record<string, string>;
   no_dialtip_reasons: Record<string, string>;
+  /** Missing from portals older than the calling-hours release. */
+  calling_hours?: unknown;
 }
 
 export interface Draft {
@@ -122,26 +129,43 @@ export class ApiError extends Error {
 let onUnauthorized: (() => void) | null = null;
 export const setUnauthorizedHandler = (f: () => void) => { onUnauthorized = f; };
 
+const OFFLINE = "Cannot reach the DialTap portal. Check this laptop's internet connection.";
+
+/** Supabase errors while offline become a plain "cannot reach" error: offline never signs the rep out. */
+async function tokenOr(get: () => Promise<string | null>): Promise<string | null> {
+  try { return await get(); } catch (e) {
+    if (e instanceof OfflineError) throw new ApiError(0, OFFLINE);
+    throw e;
+  }
+}
+
 export async function api<T>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
-  const token = await accessToken();
+  const send = async (token: string) => {
+    try {
+      return await fetch(`${API_BASE}${path}`, {
+        method: opts.method ?? (opts.body !== undefined ? "POST" : "GET"),
+        headers: {
+          ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}),
+          Authorization: `Bearer ${token}`,
+        },
+        body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      });
+    } catch {
+      throw new ApiError(0, OFFLINE);
+    }
+  };
+  const token = await tokenOr(accessToken);
   if (!token) {
     onUnauthorized?.();
     throw new ApiError(401, "Sign in again.");
   }
-  let r: Response;
-  try {
-    r = await fetch(`${API_BASE}${path}`, {
-      method: opts.method ?? (opts.body !== undefined ? "POST" : "GET"),
-      headers: {
-        ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}),
-        Authorization: `Bearer ${token}`,
-      },
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-    });
-  } catch {
-    throw new ApiError(0, "Cannot reach the DialTap portal. Check this laptop's internet connection.");
+  let r = await send(token);
+  if (r.status === 401) {
+    // The token may have expired while the laptop slept: refresh once and retry before signing out.
+    const fresh = await tokenOr(refreshedToken);
+    if (fresh) r = await send(fresh);
+    if (r.status === 401) onUnauthorized?.();
   }
-  if (r.status === 401) onUnauthorized?.();
   if (!r.ok) {
     let msg = r.statusText;
     try {

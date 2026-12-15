@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
-  ArrowClockwise, ArrowUpRight, CalendarCheck, CaretDown, CaretUp, ChartLineUp, CheckCircle, ClockCounterClockwise,
+  ArrowClockwise, ArrowUpRight, CalendarCheck, CaretDown, CaretUp, ChartLineUp, CheckCircle, Clock, ClockCounterClockwise,
   Info, PhoneIncoming, Play, SlidersHorizontal, UsersThree, Waveform, WarningCircle, XCircle,
 } from "@phosphor-icons/react";
 import type { Lead, RepStats } from "../lib/api";
@@ -9,6 +9,7 @@ import type { CallSignal } from "../lib/types";
 import type { Readiness } from "../lib/useReadiness";
 import { openPortal } from "../lib/portal";
 import { LeadPicker } from "./LeadPicker";
+import { leadHours, useHours, useNow } from "../lib/useHours";
 
 const ACTION_LABEL: Record<string, string> = { open_phone_link: "Open Phone Link", bluetooth_settings: "Bluetooth settings" };
 
@@ -87,12 +88,25 @@ function Idle(p: Props) {
 function Detected(p: Props & { signal: CallSignal }) {
   const [lead, setLead] = useState<Lead | null>(p.likely);
   useEffect(() => setLead((l) => l ?? p.likely), [p.likely]);
+  // Outside the lead's calling hours: a warning to confirm, never a block.
+  const [confirming, setConfirming] = useState(false);
+  useEffect(() => setConfirming(false), [lead]);
+  const hours = useHours();
+  const now = useNow();
+  const h = lead ? leadHours(lead, hours, now) : null;
+  const start = () => {
+    if (h && !h.open && !confirming) { setConfirming(true); return; }
+    p.onStart(lead);
+  };
   const { onDismiss } = p;
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onDismiss(); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (confirming) setConfirming(false); else onDismiss();
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onDismiss]);
+  }, [onDismiss, confirming]);
 
   return (
     <>
@@ -109,12 +123,27 @@ function Detected(p: Props & { signal: CallSignal }) {
         {!lead && <p className="small muted" style={{ marginTop: 8 }}>Not sure yet? Start anyway and pick the lead when you wrap up.</p>}
       </div>
       {p.error && <p className="error" role="alert"><WarningCircle size={16} /> {p.error}</p>}
-      <div className="detected-actions">
-        <button className="btn primary lg" autoFocus disabled={p.starting} onClick={() => p.onStart(lead)}>
-          <Waveform size={18} weight="bold" /> {p.starting ? "Starting" : "Start Vani"}
-        </button>
-        <button className="btn ghost lg" onClick={p.onDismiss}>Not a sales call</button>
-      </div>
+      {confirming && h ? (
+        <div className="hours-confirm" role="alertdialog" aria-labelledby="hc-text">
+          <div className="hc-head">
+            <Clock size={18} weight="bold" />
+            <p id="hc-text">It is <strong>{h.localTime} {h.zone}</strong> for this lead. Calling hours open {h.opensAt}. Call anyway?</p>
+          </div>
+          <div className="row">
+            <button className="btn primary" autoFocus disabled={p.starting} onClick={start}>
+              <Waveform size={16} weight="bold" /> {p.starting ? "Starting" : "Call anyway"}
+            </button>
+            <button className="btn ghost" onClick={() => setConfirming(false)}>Back</button>
+          </div>
+        </div>
+      ) : (
+        <div className="detected-actions">
+          <button className="btn primary lg" autoFocus disabled={p.starting} onClick={start}>
+            <Waveform size={18} weight="bold" /> {p.starting ? "Starting" : "Start Vani"}
+          </button>
+          <button className="btn ghost lg" onClick={p.onDismiss}>Not a sales call</button>
+        </div>
+      )}
       <p className="consent-line"><Info size={15} /> Tell the customer the call is recorded.</p>
     </>
   );

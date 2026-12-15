@@ -10,6 +10,8 @@ import { useUpdates } from "./lib/useUpdates";
 import { useReadiness } from "./lib/useReadiness";
 import { useTheme } from "./lib/useTheme";
 import { notify } from "./lib/notify";
+import { readHours } from "./lib/callhours";
+import { HoursContext } from "./lib/useHours";
 import { openPortal } from "./lib/portal";
 import { CaptureSettings, captureSummary, type Settings } from "./components/CaptureSettings";
 import { Header, type HeaderState } from "./components/Header";
@@ -40,7 +42,8 @@ type Phase = "idle" | "starting" | "live" | "ended";
 
 const fuToLead = (f: Followup): Lead => ({
   id: f.lead_id, name: f.lead_name ?? "Lead", phone: f.lead_phone ?? null, company: f.lead_company ?? null,
-  email: null, city: null, source: null, notes: null, extra: {}, owner_id: f.rep_id, status: f.lead_status ?? "",
+  email: null, city: null, country: f.lead_country ?? null, timezone: f.lead_timezone ?? null,
+  source: null, notes: null, extra: {}, owner_id: f.rep_id, status: f.lead_status ?? "",
   temperature: f.lead_temperature ?? null, flagged: f.lead_flagged ?? 0, attempts: 0, last_contact_at: null,
   last_outcome: null, last_summary: f.lead_last_summary ?? null, created_at: 0,
 });
@@ -84,7 +87,8 @@ export default function App() {
   phaseRef.current = phase;
 
   const signOut = useCallback(() => {
-    void supabase.auth.signOut();
+    // "local" signs out this app only; the default ("global") would also end the rep's portal sessions.
+    void supabase.auth.signOut({ scope: "local" });
     localStorage.removeItem(LS_USER);
     setSession(null);
     setDay(null);
@@ -95,8 +99,9 @@ export default function App() {
   // A stored sign-in: check it is still valid (and refresh the name and role).
   useEffect(() => {
     if (!session) return;
-    supabase.auth.getSession().then(({ data }) => {
-      if (!data.session) { signOut(); return; }
+    supabase.auth.getSession().then(({ data, error }) => {
+      // No session and no error: genuinely signed out. An error means offline, so keep the rep signed in.
+      if (!data.session) { if (!error) signOut(); return; }
       api<User>("/me").then((u) => { localStorage.setItem(LS_USER, JSON.stringify(u)); setSession({ user: u }); }).catch(() => {});
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -336,6 +341,7 @@ export default function App() {
   }, [day]);
   const detected = session && signal.active && phase !== "live" && phase !== "ended" && dismissed !== signal.since_ms ? signal : null;
   const r = ready.readiness;
+  const hours = useMemo(() => readHours(meta?.calling_hours), [meta]);
 
   // ---- render ------------------------------------------------------------------------------
   if (!session) {
@@ -356,6 +362,7 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
+      <HoursContext.Provider value={hours}>
       <div className="shell">
         <Header state={headerState} userName={session.user.name} theme={theme} onTheme={setTheme} onSignOut={inCall ? null : signOut} />
         <div className="sheet">
@@ -431,6 +438,7 @@ export default function App() {
           )}
         </AnimatePresence>
       </div>
+      </HoursContext.Provider>
     </MotionConfig>
   );
 }

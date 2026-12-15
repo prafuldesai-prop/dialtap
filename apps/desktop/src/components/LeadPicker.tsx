@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { MagnifyingGlass, Plus } from "@phosphor-icons/react";
 import { api, ApiError, type Lead } from "../lib/api";
+import { hoursRank, leadHours, useHours, useNow } from "../lib/useHours";
+import { HoursBadge } from "./HoursBadge";
 
 interface Props {
   value: Lead | null;
@@ -17,6 +19,16 @@ export function LeadPicker({ value, onChange, suggestions = [] }: Props) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const hours = useHours();
+  const now = useNow();
+
+  // Leads whose calling hours are open come first; the API order (most recent) breaks ties.
+  const list = useMemo(() => {
+    const src = q.trim() ? results : suggestions;
+    return src
+      .map((l, i) => ({ l, h: leadHours(l, hours, now), i }))
+      .sort((a, b) => hoursRank(a.h, now) - hoursRank(b.h, now) || a.i - b.i);
+  }, [q, results, suggestions, hours, now]);
 
   useEffect(() => {
     if (!q.trim()) { setResults([]); return; }
@@ -51,6 +63,7 @@ export function LeadPicker({ value, onChange, suggestions = [] }: Props) {
   };
 
   if (value) {
+    const h = leadHours(value, hours, now);
     return (
       <div className="picked">
         <span className="avatar" aria-hidden>{value.name.split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("")}</span>
@@ -58,12 +71,12 @@ export function LeadPicker({ value, onChange, suggestions = [] }: Props) {
           <strong>{value.name}</strong>
           <div className="small muted truncate">{[value.company, value.phone].filter(Boolean).join(", ") || "No company or phone"}</div>
         </div>
+        <HoursBadge h={h} />
         <button className="btn ghost sm" onClick={() => onChange(null)}>Change</button>
       </div>
     );
   }
 
-  const list = q.trim() ? results : suggestions;
   return (
     <div className="picker">
       {!adding ? (
@@ -73,11 +86,12 @@ export function LeadPicker({ value, onChange, suggestions = [] }: Props) {
             <input autoFocus placeholder="Search your leads by name, company or phone" value={q} onChange={(e) => setQ(e.target.value)} />
           </label>
           <ul className="pick-list">
-            {list.map((l) => (
+            {list.map(({ l, h }) => (
               <li key={l.id}>
                 <button onClick={() => onChange(l)}>
                   <strong>{l.name}</strong>
                   <span className="muted small truncate">{[l.company, l.phone].filter(Boolean).join(", ")}</span>
+                  <HoursBadge h={h} />
                 </button>
               </li>
             ))}

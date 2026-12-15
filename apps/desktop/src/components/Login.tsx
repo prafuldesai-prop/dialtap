@@ -24,7 +24,7 @@ export function Login({ onSignedIn }: { onSignedIn: (s: Session) => void }) {
       const user = await api<User>("/me");
       onSignedIn({ user });
     } catch (err) {
-      await supabase.auth.signOut().catch(() => {});
+      await supabase.auth.signOut({ scope: "local" }).catch(() => {});
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
